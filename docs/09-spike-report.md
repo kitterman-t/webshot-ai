@@ -24043,3 +24043,32 @@ corpus's pages draws a link's `::before` or `::after`.
 The wrapped address reaches the PDF's text layer in pieces, a line break where
 it wrapped. No text surface of the bundle carries a printed address (P70-16),
 so only a reader of the PDF's own text sees the break.
+
+## P142 — pypdf 7.1 takes an outline item's fields by keyword only (2026-11-29)
+
+On 2026-11-27 the dependency watch opened "dependencies: updates have
+stalled" (webshot-ai #151): pypdf 7.0.0 was 19 days behind 7.0.1. The
+cooldown accounts for it. Dependabot's run on 2026-11-23 proposed 7.0.0: from
+6.21.4 every 7.x is a major release, whose cooldown is 14 days, and that day
+7.0.0 was 17 days old and 7.0.1 13. The watch judges from the pin, 7.0.0, so
+7.0.1 is a patch, with a cooldown of 3 days. Dependabot's next weekly run is
+on 2026-11-30.
+
+This change takes 7.1.1, the newest release past its cooldown; 7.2.0, a
+minor release out on 2026-11-26, is past its cooldown on 2026-12-03. 7.1.1
+bounds the work and memory three inputs can cost: an inline image of known
+size, a page-label tree, and a cross-reference stream. It is pypdf's floor.
+
+### P142-1 — the bookmarks broke, and the tests said so
+
+7.1.0 made `PdfWriter.add_outline_item` keyword-only (pypdf #4401). WebShot
+called it with the title and page by position in two places: the protected
+viewer's composed PDF (`protected/assemble.py`) and the embedded video
+walkthroughs' appendix (`render/video_appendix.py`). With 7.1.1, mypy
+reported the seven calls, and eight tests failed in four files: the composed
+PDF, its embedded files, its internal jumps, its text layer and its line
+endings, and the walkthrough's capture and step bookmarks. Both callers now
+pass `title=` and `page_number=` by name. pypdf 7.0.0 accepts the same names,
+so the change does not depend on the floor. The golden corpus and parity
+passed with 7.1.1 before the fix, so none of their cases reaches either
+caller.
