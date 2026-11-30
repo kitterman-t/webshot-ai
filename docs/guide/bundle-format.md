@@ -108,6 +108,15 @@ writes after a link or an abbreviation and no text surface carries. A `content.h
 WebShot measured this records no such edge: its spans stay apart, and its
 bold, code and linked parts join wherever the markup runs them together.
 
+A quotation (`<q>`) reads with the quotation marks the page draws for it:
+`He said “no”, then left.` reads `He said "no", then left.`, the marks
+written straight as every curly quote is. The markup holds no marks; the
+browser draws them from CSS, by the page's language, and a page's CSS can
+draw others or none. `content.html` records the marks on each `<q>` as
+`data-webshot-quotes`, a JSON array of the open and the close mark, each
+`""` where none is drawn. A `<q>` captured before WebShot recorded them
+reads with English marks.
+
 **`chunks.jsonl`** is one JSON object per line, sized for retrieval:
 
 ```json

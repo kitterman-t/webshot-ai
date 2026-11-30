@@ -120,6 +120,8 @@ from ..capture.snapshot import (
     INLINE_TAGS,
     MATH_ATTRIBUTE,
     MEASURED_INLINE_TAGS,
+    QUOTATION_MARKS,
+    QUOTES_ATTRIBUTE,
     TITLE_ELEMENT_RE,
     TOUCH_ATTRIBUTE,
 )
@@ -832,6 +834,123 @@ def space_inline_gaps(html: str) -> str:
     start = 0
     for begin, end in edits:
         pieces += (html[start:begin], " ")
+        start = end
+    pieces.append(html[start:])
+    return "".join(pieces)
+
+
+#: A `<q>` start tag's name, which `write_quotation_marks` hands docling as a
+#: `<span>`'s.
+_Q_START_RE = re.compile(r"<q", re.IGNORECASE)
+#: The end of a start tag written `<q/>`, which an HTML parser reads as `<q>`
+#: and docling's as an empty element.
+_SELF_CLOSING_END_RE = re.compile(r"\s*/>$")
+
+
+def _recorded_quotation_marks(
+    attrs: list[tuple[str, str | None]], depth: int
+) -> tuple[str, str]:
+    """The open and close marks a `<q>` at `depth` is drawn with: the ones the
+    snapshot recorded (`QUOTES_ATTRIBUTE`), or, where it recorded none, the
+    default style sheet's for a page whose language is not known, English's."""
+    for name, value in attrs:
+        if name != QUOTES_ATTRIBUTE:
+            continue
+        try:
+            marks = json.loads(value or "")
+        except ValueError:
+            break
+        if (
+            isinstance(marks, list)
+            and len(marks) == 2
+            and all(isinstance(mark, str) for mark in marks)
+        ):
+            return marks[0], marks[1]
+        break
+    pairs = QUOTATION_MARKS["en"]
+    return pairs[min(depth, len(pairs) - 1)]
+
+
+class _Quotations(HTMLParser):
+    """Each `<q>`'s tags, as `write_quotation_marks` rewrites them: where each
+    starts and ends, and what is written there."""
+
+    def __init__(self, source: str) -> None:
+        super().__init__(convert_charrefs=True)
+        self._source = source
+        self._line_starts = [0, *(match.end() for match in re.finditer("\n", source))]
+        #: The close mark of each `<q>` open, innermost last.
+        self._open: list[str] = []
+        self.edits: list[tuple[int, int, str]] = []
+
+    def _offset(self) -> int:
+        line, column = self.getpos()
+        return self._line_starts[line - 1] + column
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag != "q":
+            return
+        start = self._offset()
+        end = start + len(self.get_starttag_text() or "")
+        open_mark, close_mark = _recorded_quotation_marks(attrs, len(self._open))
+        self.edits += [(start, start + 2, "<span"), (end, end, _text(open_mark))]
+        self._open.append(close_mark)
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag != "q":
+            return
+        start = self._offset()
+        written = self.get_starttag_text() or ""
+        open_mark, close_mark = _recorded_quotation_marks(attrs, len(self._open))
+        tag_text = "<span" + _SELF_CLOSING_END_RE.sub(">", written[2:])
+        self.edits.append(
+            (
+                start,
+                start + len(written),
+                f"{tag_text}{_text(open_mark)}{_text(close_mark)}</span>",
+            )
+        )
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag != "q" or not self._open:
+            return
+        start = self._offset()
+        end = self._source.index(">", start) + 1
+        self.edits.append((start, end, f"{_text(self._open.pop())}</span>"))
+
+
+def _text(text: str) -> str:
+    """`text` as markup that reads as it."""
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def write_quotation_marks(html: str) -> str:
+    """`html` with each `<q>`'s quotation marks written as its text, and the
+    element handed on as a `<span>`.
+
+    A browser draws a `<q>`'s marks from CSS, so the markup holds none.
+    docling-slim 2.151 writes them from the markup alone, by the `<q>`'s
+    language, into every `<q>`, and so into one a reset style sheet draws
+    without (`quotes: none`, `content: none`). The snapshot records the
+    marks the page draws (`QUOTES_ATTRIBUTE`); written here as text, every
+    reader of the page has them where the page shows them: the backend, the
+    readers of its captions and chrome, and `space_inline_gaps`, so a mark
+    stands against the text it touches, and a space the page draws beside a
+    quotation stands outside its mark. A `<span>`, which docling reads as it
+    reads a `<q>` but for the marks, keeps it from writing them twice
+    (docs/09 P144).
+    """
+    if not _Q_START_RE.search(html):
+        return html
+    parser = _Quotations(html)
+    parser.feed(html)
+    parser.close()
+    if not parser.edits:
+        return html
+    pieces: list[str] = []
+    start = 0
+    for begin, end, written in sorted(parser.edits, key=lambda edit: edit[:2]):
+        pieces += (html[start:begin], written)
         start = end
     pieces.append(html[start:])
     return "".join(pieces)
@@ -2855,9 +2974,14 @@ def extract(sanitized_html: str, assets: list[VisualAsset]) -> ExtractionResult:
     # ours — body markup cannot contain <title>, it is not in the sanitizer's
     # allowlist).
     docling_html = TITLE_ELEMENT_RE.sub("", sanitized_html, count=1)
+    # Each quotation's marks, which the page draws from CSS, as its text: the
+    # copy every reader below reads (docs/09 P144). The checks for the
+    # characters the bridge keeps for itself read it too, since the marks a
+    # page's `quotes` sets are the page's.
+    quoted_html = write_quotation_marks(docling_html)
     # Likewise a page carrying the stand-in for an item's missing text.
-    items_markable = EMPTY_ITEM not in docling_html and not _EMPTY_ITEM_REF_RE.search(
-        docling_html
+    items_markable = EMPTY_ITEM not in quoted_html and not _EMPTY_ITEM_REF_RE.search(
+        quoted_html
     )
     if not items_markable:
         # docling-slim 2.137's backend makes an item of a list item holding
@@ -2880,8 +3004,8 @@ def extract(sanitized_html: str, assets: list[VisualAsset]) -> ExtractionResult:
             "own, so what it holds and its descriptions stand in the list in "
             "its place (docs/09 P60)."
         )
-    own_line_breaks = LINE_BREAK in docling_html or bool(
-        _LINE_BREAK_REF_RE.search(docling_html)
+    own_line_breaks = LINE_BREAK in quoted_html or bool(
+        _LINE_BREAK_REF_RE.search(quoted_html)
     )
     if own_line_breaks:
         extraction_warnings.append(
@@ -3015,7 +3139,7 @@ def extract(sanitized_html: str, assets: list[VisualAsset]) -> ExtractionResult:
         )
         # The space the page draws between two texts its markup runs
         # together, which the backend then keeps (docs/09 P70, P131).
-        parsed = space_inline_gaps(drop_lone_line_breaks(docling_html))
+        parsed = space_inline_gaps(drop_lone_line_breaks(quoted_html))
         # The snapshot's facts are read off the text the backend reads, gaps
         # and all, before the empty items' stand-ins, which no region or
         # caption of the page holds (docs/09 P45, P70).

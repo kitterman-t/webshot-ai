@@ -334,12 +334,15 @@ MEASURED_INLINE_TAGS = frozenset(
 #: measured between the two glyphs' boxes; where the line wraps between them,
 #: it is the margins, paddings and borders of the boxes that end or start
 #: there, with no generated content. Either way the gap must be at most
-#: `TOUCH_TOLERANCE_EM` of the smaller of their font sizes. The one generated
-#: content left out is an element's own `href` or `title` in brackets, which
-#: a print stylesheet writes after a link or an abbreviation: it annotates
-#: the element and no text surface carries it, so the two are judged by the
-#: boxes between, as across a wrap (docs/09 P70-16). The bridge joins an
-#: element's text to its neighbour's only at an edge named here.
+#: `TOUCH_TOLERANCE_EM` of the smaller of their font sizes. Two kinds of
+#: generated content are left out, and the two judged by the boxes between,
+#: as across a wrap. One is an element's own `href` or `title` in brackets,
+#: which a print stylesheet writes after a link or an abbreviation: it
+#: annotates the element and no text surface carries it (docs/09 P70-16).
+#: The other is a `<q>`'s own quotation marks, which every text surface
+#: carries, so the text beside one touches the mark (`QUOTES_ATTRIBUTE`,
+#: P144). The bridge joins an element's text to its neighbour's only at an
+#: edge named here.
 #:
 #: A missing attribute means what it meant before the snapshot measured each
 #: kind. On an element of `MEASURED_INLINE_TAGS` it names no edge, so a
@@ -357,6 +360,92 @@ TOUCH_ATTRIBUTE = "data-webshot-touches"
 #: fifth of an em. A margin, a padding, a border or generated content between
 #: them is drawn as a gap (docs/09 P70).
 TOUCH_TOLERANCE_EM = 0.1
+
+#: Set on every `<q>` the snapshot copies: the quotation marks the page draws
+#: for it, open and close, as a JSON array of two strings, each "" where the
+#: page draws none. The markup holds no marks: a browser draws them as the
+#: element's `::before` and `::after` content (`open-quote`, `close-quote`),
+#: from the pair `quotes` gives the element's depth, so `quotes: none` or a
+#: reset style sheet's `content: none` draws none. docling-slim 2.151 writes
+#: the marks from the markup alone, which put them where the page shows none;
+#: the bridge writes these instead (docs/09 P144). Always WebShot's: the
+#: snapshot removes a page's own.
+QUOTES_ATTRIBUTE = "data-webshot-quotes"
+
+_DOUBLE = ("\N{LEFT DOUBLE QUOTATION MARK}", "\N{RIGHT DOUBLE QUOTATION MARK}")
+_SINGLE = ("\N{LEFT SINGLE QUOTATION MARK}", "\N{RIGHT SINGLE QUOTATION MARK}")
+_LOW_DOUBLE = ("\N{DOUBLE LOW-9 QUOTATION MARK}", "\N{LEFT DOUBLE QUOTATION MARK}")
+_LOW_SINGLE = ("\N{SINGLE LOW-9 QUOTATION MARK}", "\N{LEFT SINGLE QUOTATION MARK}")
+_LOW_RIGHT_DOUBLE = (
+    "\N{DOUBLE LOW-9 QUOTATION MARK}",
+    "\N{RIGHT DOUBLE QUOTATION MARK}",
+)
+_GUILLEMETS = (
+    "\N{LEFT-POINTING DOUBLE ANGLE QUOTATION MARK}",
+    "\N{RIGHT-POINTING DOUBLE ANGLE QUOTATION MARK}",
+)
+_REVERSED_GUILLEMETS = (_GUILLEMETS[1], _GUILLEMETS[0])
+_SINGLE_GUILLEMETS = (
+    "\N{SINGLE LEFT-POINTING ANGLE QUOTATION MARK}",
+    "\N{SINGLE RIGHT-POINTING ANGLE QUOTATION MARK}",
+)
+_RIGHT_DOUBLE = (_DOUBLE[1], _DOUBLE[1])
+_RIGHT_SINGLE = (_SINGLE[1], _SINGLE[1])
+_REVERSED_DOUBLE = (_DOUBLE[1], _DOUBLE[0])
+_REVERSED_SINGLE = (_SINGLE[1], _SINGLE[0])
+_CORNER = ("\N{LEFT CORNER BRACKET}", "\N{RIGHT CORNER BRACKET}")
+_WHITE_CORNER = ("\N{LEFT WHITE CORNER BRACKET}", "\N{RIGHT WHITE CORNER BRACKET}")
+
+#: The marks of `quotes: auto`, the default style sheet's for `<q>`, by
+#: lowercase language tag: the outer pair, then the pair for a quotation
+#: inside it, a deeper one taking the last. Chromium takes them from the
+#: language of the element a `<q>` is in, not from the `<q>`'s own `lang`,
+#: and looks a tag up whole and then without its last subtag, `_` read as
+#: `-`, so `de-AT` reads `de`'s. Measured from Chromium 159's drawing of two
+#: nested `<q>` under every two-letter tag and 54 longer ones, regional and
+#: three-letter, and listed where that lookup would not otherwise find them:
+#: any other tag, or none, is drawn with English's (docs/09 P144).
+QUOTATION_MARKS: dict[str, tuple[tuple[str, str], tuple[str, str]]] = {
+    "am": (_GUILLEMETS, _SINGLE_GUILLEMETS),
+    "ar": (_REVERSED_DOUBLE, _REVERSED_SINGLE),
+    "az-cyrl": (_GUILLEMETS, _SINGLE_GUILLEMETS),
+    "bg": (_LOW_DOUBLE, _LOW_DOUBLE),
+    "bs-cyrl": (_LOW_DOUBLE, _LOW_SINGLE),
+    "ca": (_GUILLEMETS, _DOUBLE),
+    "cs": (_LOW_DOUBLE, _LOW_SINGLE),
+    "de": (_LOW_DOUBLE, _LOW_SINGLE),
+    "el": (_GUILLEMETS, _DOUBLE),
+    "en": (_DOUBLE, _SINGLE),
+    "et": (_LOW_DOUBLE, _LOW_SINGLE),
+    "fa": (_GUILLEMETS, _SINGLE_GUILLEMETS),
+    "fi": (_RIGHT_DOUBLE, _RIGHT_SINGLE),
+    "fr": (_GUILLEMETS, _GUILLEMETS),
+    "fr-ca": (_GUILLEMETS, _REVERSED_DOUBLE),
+    "fr-ch": (_GUILLEMETS, _SINGLE_GUILLEMETS),
+    "he": (_RIGHT_DOUBLE, _RIGHT_SINGLE),
+    "hr": (_LOW_DOUBLE, _LOW_SINGLE),
+    "hu": (_LOW_RIGHT_DOUBLE, _REVERSED_GUILLEMETS),
+    "it": (_GUILLEMETS, _DOUBLE),
+    "ja": (_CORNER, _WHITE_CORNER),
+    "lt": (_LOW_DOUBLE, _LOW_DOUBLE),
+    "nb": (_GUILLEMETS, _SINGLE),
+    "nl": (_SINGLE, _SINGLE),
+    "nn": (_GUILLEMETS, _SINGLE),
+    "no": (_GUILLEMETS, _SINGLE),
+    "pl": (_LOW_RIGHT_DOUBLE, _GUILLEMETS),
+    "pt-ao": (_GUILLEMETS, _DOUBLE),
+    "pt-pt": (_GUILLEMETS, _DOUBLE),
+    "ro": (_LOW_RIGHT_DOUBLE, _GUILLEMETS),
+    "ru": (_GUILLEMETS, _LOW_DOUBLE),
+    "sk": (_LOW_DOUBLE, _LOW_SINGLE),
+    "sl": (_LOW_DOUBLE, _LOW_SINGLE),
+    "sr": (_LOW_RIGHT_DOUBLE, _RIGHT_SINGLE),
+    "sv": (_RIGHT_DOUBLE, _RIGHT_SINGLE),
+    "uk": (_GUILLEMETS, _LOW_DOUBLE),
+    "ur": (_REVERSED_DOUBLE, _REVERSED_SINGLE),
+    "zh-hant": (_CORNER, _WHITE_CORNER),
+}
+
 
 #: The characters Python's `str.isspace()` accepts, which are the ones the
 #: bridge reads as whitespace beside an element: the snapshot measures only
@@ -641,6 +730,78 @@ async def extract_semantic_content(
                 return inlineTags.has(element.localName) && text !== ''
                     && text.trim() === '' && lineBreakShown(element);
             };
+            // A computed value that is a run of CSS strings, as Chromium
+            // writes `quotes` and `content`: each string, its escapes read.
+            // Null for any other value.
+            const cssStrings = value => {
+                const strings = [];
+                const string = /\\s*"((?:[^"\\\\]|\\\\[\\s\\S])*)"/y;
+                let match;
+                while ((match = string.exec(value)) !== null) {
+                    strings.push(match[1].replace(
+                        /\\\\([0-9a-fA-F]{1,6}) ?|\\\\([\\s\\S])/g,
+                        (_, hex, character) => (hex ? String.fromCodePoint(parseInt(hex, 16)) : character)));
+                    if (string.lastIndex === value.length) return strings;
+                }
+                return null;
+            };
+            // The quotation marks a <q> is drawn with. The markup holds none:
+            // they are its `::before` and `::after` content, `open-quote` and
+            // `close-quote`, from the pair `quotes` gives the quotation depth,
+            // the last pair past the end. `quotes: auto` takes the default
+            // style sheet's marks for the language of the element the <q> is
+            // in, as Chromium does; `none` or an empty string draws nothing,
+            // and so does a reset style sheet's `content: none`. The depth is
+            // a count through the page, not the <q>s' nesting: an open-quote
+            // adds one and a close-quote takes one away, drawn or not, so a
+            // <q> drawn without its close mark leaves every later <q> one
+            // deeper, as Chromium draws it. Only <q>s are counted. docling
+            // read the markup alone, so it marked every <q> (docs/09 P144).
+            const quotationMarks = __QUOTATION_MARKS__;
+            let quoteDepth = 0;
+            const enclosingLanguage = q => {
+                for (let at = q.parentElement ?? q.getRootNode().host ?? null; at;
+                    at = at.getRootNode().host ?? null) {
+                    const tagged = at.closest('[lang]');
+                    if (tagged) return tagged.getAttribute('lang');
+                }
+                return '';
+            };
+            const defaultQuotes = language => {
+                for (let tag = language.toLowerCase().replaceAll('_', '-'); tag;
+                    tag = tag.lastIndexOf('-') > 0 ? tag.slice(0, tag.lastIndexOf('-')) : '') {
+                    if (Object.hasOwn(quotationMarks, tag)) return quotationMarks[tag];
+                }
+                return quotationMarks.en;
+            };
+            const quotePair = q => {
+                const quotes = getComputedStyle(q).quotes;
+                let pairs = [];
+                if (quotes === 'auto') pairs = defaultQuotes(enclosingLanguage(q));
+                else if (quotes !== 'none') {
+                    const strings = cssStrings(quotes) ?? [];
+                    for (let index = 0; index + 1 < strings.length; index += 2) {
+                        pairs.push([strings[index], strings[index + 1]]);
+                    }
+                }
+                return pairs[Math.min(quoteDepth, pairs.length - 1)] ?? ['', ''];
+            };
+            const quoteContent = (q, pseudo) => {
+                const style = getComputedStyle(q, pseudo);
+                return style.display === 'none' ? 'none' : style.content;
+            };
+            const openMark = q => {
+                const content = quoteContent(q, '::before');
+                const mark = content === 'open-quote' ? quotePair(q)[0] : '';
+                if (content === 'open-quote' || content === 'no-open-quote') quoteDepth += 1;
+                return mark;
+            };
+            const closeMark = q => {
+                const content = quoteContent(q, '::after');
+                if (!quoteDepth || (content !== 'close-quote' && content !== 'no-close-quote')) return '';
+                quoteDepth -= 1;
+                return content === 'close-quote' ? quotePair(q)[1] : '';
+            };
             // Each copied text node's live original, where the touches pass
             // below measures the glyphs.
             const liveText = new WeakMap();
@@ -699,6 +860,14 @@ async def extract_semantic_content(
                         copy.setAttribute('__DISPLAY_ATTRIBUTE__', display);
                     }
                 }
+                // The marks a <q> is drawn with, which the bridge writes as its
+                // text (docs/09 P144): the open one before what it holds, the
+                // close one after, each at the depth the page has there. One
+                // with no box draws none and counts for nothing.
+                copy.removeAttribute('__QUOTES_ATTRIBUTE__');
+                const quotation = node.localName === 'q';
+                const drawsQuotes = quotation && node.getClientRects().length > 0;
+                const opened = drawsQuotes ? openMark(node) : '';
                 if (['INPUT', 'TEXTAREA', 'SELECT', 'OPTION'].includes(node.tagName)) liveOf.set(copy, node);
                 // An <svg>'s <title> is never rendered, so the filter below
                 // removes it from the copy; its label is read off the live one.
@@ -723,6 +892,10 @@ async def extract_semantic_content(
                         || (child.nodeType === Node.TEXT_NODE && /[\\n\\r]/.test(child.data) && breaks());
                 }
                 inLineNumber = outerLineNumber;
+                if (quotation) {
+                    const closed = drawsQuotes ? closeMark(node) : '';
+                    copy.setAttribute('__QUOTES_ATTRIBUTE__', JSON.stringify([opened, closed]));
+                }
                 // A frame that was read is kept for what is in it, not for its
                 // own box: an empty one (an `about:blank` player not yet
                 // loaded) leaves no container behind.
@@ -1041,16 +1214,17 @@ async def extract_semantic_content(
             // separate it from what follows. content.md carries the address
             // as the link's target, and no text surface carries the printed
             // copy, so on every surface the element's text and the full stop
-            // after it are adjacent (docs/09 P70-16). Any other generated
-            // content, a separator, a line break, an icon's empty box, a
-            // quotation mark, a counter, is drawn between the two and no
+            // after it are adjacent (docs/09 P70-16). A <q>'s own quotation
+            // marks are the other content left out: every text surface
+            // carries them, written by the bridge from `__QUOTES_ATTRIBUTE__`,
+            // so the text either side touches the mark, not a gap (P144).
+            // Any other generated content, a separator, a line break, an
+            // icon's empty box, a counter, is drawn between the two and no
             // surface holds it, so it keeps them apart.
             const printedOwnAttribute = (element, content) => {
-                const quoted = /^"((?:[^"\\\\]|\\\\[\\s\\S])*)"$/.exec(content);
-                if (!quoted) return false;
-                const printed = quoted[1].replace(
-                    /\\\\([0-9a-fA-F]{1,6}) ?|\\\\([\\s\\S])/g,
-                    (_, hex, character) => (hex ? String.fromCodePoint(parseInt(hex, 16)) : character));
+                const quoted = cssStrings(content);
+                if (quoted?.length !== 1) return false;
+                const printed = quoted[0];
                 return ['href', 'title'].some(name => {
                     const value = element.getAttribute(name);
                     const at = value?.trim() ? printed.indexOf(value) : -1;
@@ -1062,20 +1236,26 @@ async def extract_semantic_content(
                     return /^[\\s()[\\]<>{}]*$/.test(rest);
                 });
             };
+            // A <q>'s own mark, or its place where the page draws none
+            // (`no-open-quote`, `no-close-quote`, `quotes: none`).
+            const ownQuote = (element, pseudo, content) => element.localName === 'q'
+                && (pseudo === '::before'
+                    ? ['open-quote', 'no-open-quote']
+                    : ['close-quote', 'no-close-quote']).includes(content);
             // What the boxes between two characters draw there: the end of
             // each element the first is in and the second is not, and the
             // start of each the second is in and the first is not. A margin,
             // a padding and a border have a width; generated content draws
             // whatever it holds, so any at all counts, but for an element's
-            // printed address or title, which is left out and named
-            // (`annotation`).
+            // printed address or title and a <q>'s own mark, which are left
+            // out and named (`leftOut`).
             const boxesBetween = (before, after) => {
                 const above = ancestors(before);
                 const below = ancestors(after);
                 const inAbove = new Set(above);
                 const inBelow = new Set(below);
                 let extent = 0;
-                let annotation = false;
+                let leftOut = false;
                 for (const [elements, side, pseudo] of [
                     [above.filter(element => !inBelow.has(element)), 'End', '::after'],
                     [below.filter(element => !inAbove.has(element)), 'Start', '::before'],
@@ -1087,22 +1267,24 @@ async def extract_semantic_content(
                             + parseFloat(style[`borderInline${side}Width`]);
                         const content = getComputedStyle(element, pseudo).content;
                         if (content === 'none' || content === 'normal') continue;
-                        if (!printedOwnAttribute(element, content)) return {extent: Infinity, annotation};
-                        annotation = true;
+                        if (!ownQuote(element, pseudo, content) && !printedOwnAttribute(element, content)) {
+                            return {extent: Infinity, leftOut};
+                        }
+                        leftOut = true;
                     }
                 }
-                return {extent, annotation};
+                return {extent, leftOut};
             };
             // On one line, the gap is measured between the two glyphs' boxes,
             // as the page draws them. Where the line wraps between the two
             // there is no gap to measure, and the page draws none if the boxes
             // between draw nothing: a page range `<span>123&ndash;</span>165` wraps
             // after its dash at one width and not at another, and is one range
-            // at both. A printed address or title is drawn on the line too, so
-            // where one stands between two glyphs drawn apart they are judged
-            // by the boxes between, as across a wrap, the annotation left
-            // out. Absent evidence is not evidence: a glyph with no box, or a
-            // copy with no live text, touches nowhere.
+            // at both. A printed address or title, or a <q>'s mark, is drawn
+            // on the line too, so where one stands between two glyphs drawn
+            // apart they are judged by the boxes between, as across a wrap,
+            // with what is left out left out. Absent evidence is not evidence:
+            // a glyph with no box, or a copy with no live text, touches nowhere.
             const drawnTouching = (left, right) => {
                 const before = liveText.get(left);
                 const after = liveText.get(right);
@@ -1119,7 +1301,7 @@ async def extract_semantic_content(
                 let gap = oneLine ? Math.max(0, b.left - a.right, a.left - b.right) : Infinity;
                 if (gap > tolerance) {
                     const boxes = boxesBetween(before, after);
-                    if (!oneLine || boxes.annotation) gap = boxes.extent;
+                    if (!oneLine || boxes.leftOut) gap = boxes.extent;
                 }
                 return em > 0 && gap <= tolerance;
             };
@@ -1197,6 +1379,8 @@ async def extract_semantic_content(
         .replace("__DISPLAY_ATTRIBUTE__", DISPLAY_ATTRIBUTE)
         .replace("__MATH_ATTRIBUTE__", MATH_ATTRIBUTE)
         .replace("__TOUCH_ATTRIBUTE__", TOUCH_ATTRIBUTE)
+        .replace("__QUOTES_ATTRIBUTE__", QUOTES_ATTRIBUTE)
+        .replace("__QUOTATION_MARKS__", json.dumps(QUOTATION_MARKS))
         .replace("__MEASURED_INLINE_TAGS__", json.dumps(sorted(MEASURED_INLINE_TAGS)))
         .replace("__PYTHON_WHITESPACE__", json.dumps(_PYTHON_WHITESPACE))
         .replace("__TOUCH_TOLERANCE_EM__", repr(TOUCH_TOLERANCE_EM)),
