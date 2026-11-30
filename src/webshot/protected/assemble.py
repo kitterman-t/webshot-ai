@@ -278,15 +278,20 @@ def compose(
 
     section_start = _rewrite_back_links(writer, source_pages)
 
-    original = writer.add_outline_item("Original visual document", 0)
+    # pypdf 7.1 takes the outline item's fields by keyword only.
+    original = writer.add_outline_item(title="Original visual document", page_number=0)
     for number in range(1, source_pages + 1):
-        writer.add_outline_item(f"Source page {number}", number - 1, parent=original)
+        writer.add_outline_item(
+            title=f"Source page {number}", page_number=number - 1, parent=original
+        )
     transcript = writer.add_outline_item(
-        "AI-readable transcript appendix", source_pages
+        title="AI-readable transcript appendix", page_number=source_pages
     )
     for number, index in sorted(section_start.items()):
         writer.add_outline_item(
-            f"Transcript for source page {number}", index, parent=transcript
+            title=f"Transcript for source page {number}",
+            page_number=index,
+            parent=transcript,
         )
 
     embedded_names = embed_associated_files(writer, payloads)

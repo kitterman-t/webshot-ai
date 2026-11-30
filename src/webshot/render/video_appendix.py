@@ -287,18 +287,19 @@ def compose(
 
     steps_total = sum(len(bundle.playbook.steps) for bundle in bundles)
     if outline:
+        # pypdf 7.1 takes the outline item's fields by keyword only.
         walkthroughs = writer.add_outline_item(
-            "Embedded video walkthroughs", capture_pages
+            title="Embedded video walkthroughs", page_number=capture_pages
         )
         for bundle, (start, step_pages) in zip(bundles, positions, strict=True):
             parent = writer.add_outline_item(
-                bundle.playbook.title, start, parent=walkthroughs
+                title=bundle.playbook.title, page_number=start, parent=walkthroughs
             )
             for step, page in zip(bundle.playbook.steps, step_pages, strict=True):
                 writer.add_outline_item(
-                    f"Step {step.number} — {step.title or 'step'} "
+                    title=f"Step {step.number} — {step.title or 'step'} "
                     f"({timestamp(step.start)})",
-                    page,
+                    page_number=page,
                     parent=parent,
                 )
     with destination.open("wb") as handle:

@@ -239,6 +239,11 @@ which records the measurements behind each change.
 
 ### Security
 
+- **pypdf 7.1.1**, up from 7.0.0, and pypdf's floor. 7.1.1 bounds the work
+  and memory an inline image, a page-label tree and a cross-reference stream
+  can cost. 7.1 also made `add_outline_item` keyword-only, which broke the
+  bookmarks of the protected viewer's composed PDF and of the embedded video
+  walkthroughs' appendix: both now pass the fields by name (docs/09 P142).
 - **pypdf 6.21.4**, up from 6.21.2, which clears the 7 advisories the
   vulnerability audit reports against 6.21.2 (CVE-2026-119203 to 119209).
   pypdf's floor is the fixed release. The required vulnerability scan failed
