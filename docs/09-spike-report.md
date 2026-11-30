@@ -24074,3 +24074,84 @@ pass `title=` and `page_number=` by name. pypdf 7.0.0 accepts the same names,
 so the change does not depend on the floor. The golden corpus and parity
 passed with 7.1.1 before the fix, so none of their cases reaches either
 caller.
+
+## P143 — docling-core 2.108 stamps schema 1.12.0, which keeps the inline whitespace contract (2026-11-30)
+
+Dependabot's bump of docling-core from 2.107.1 to 2.108.0 (webshot-ai#157:
+the `chunk-hybrid` extra's floor, and the lock, which moves doclang from
+0.9.0 to 0.10.1 with it) failed one test on Linux and macOS under Python
+3.11 to 3.13, and the golden corpus in 24 of 26 cases.
+`test_content_json_is_stamped_with_the_schema_its_runs_follow` read
+`assert '1.12.0' == '1.11.0'`. In each golden case `bundle/content.json`
+changed `"version": "1.11.0"` to `"1.12.0"` and `bundle/manifest.json` that
+file's sha256; no other byte moved. The other two cases write no
+DoclingDocument: article-no-ai-bundle has no bundle, and protected-viewer's
+content.json is WebShot's own.
+
+### P143-1 — the upstream change
+
+**docling-core 2.108.0** has one change, its #940: `TrackItem`, a
+time-aligned media transcript. A track is a floating item with a cover
+image, captions, an optional audio and video `MediaRef`, and its cues as
+children, each a text with a `TrackSource`. That is schema 1.12.0, whose
+history entry reads "TrackItem with audio and video, tracks list,
+DocItemLabel.TRACK, TrackSource instants": a top-level `tracks` list, left
+out of the JSON while it is empty; a `track` label; and a `TrackSource` whose
+end may equal its start. The Markdown and HTML serializers write a track as
+its captions, its cover and its cues, and the LaTeX one as its captions and
+cues; `iterate_items` and the serializers' page filter give a cue its
+track's page; and `compat` gains a 1.12 to 1.11 projector that puts a
+track's cues in its place, after a picture where the track has a cover, a
+location or captions, and otherwise only rewrites the stamp. The HTML
+serializer's picture image moved into a helper it shares with a track's
+cover, writing what it wrote before. doclang 0.10 adds DocLang's `<track>`,
+media in an archive and an archive's original source; docling-core imports
+it only to write or read a DocLang archive, which WebShot does not.
+
+Nothing about an inline group's runs changed.
+`INLINE_WHITESPACE_CONTRACT_VERSION` is still 1.11.0, so
+`_migrate_legacy_inline_separators` still runs only on a stamp before it,
+and the 1.11 to 1.10 projector, the inline serializers, `doctags.py` and the
+chunkers are as they were.
+
+### P143-2 — what WebShot writes
+
+docling-slim 2.150.1's HTML backend, the only one WebShot drives, makes no
+track: only its ASR, video and WebVTT backends use `TrackSource`. So
+content.json gains no `tracks` key, and its stamp is the only change. The 120
+HTML fixtures under `tests/fixtures/`, run straight through the bridge with
+2.107.1 and with 2.108.0, are the same on every page in content.md,
+content.txt, content.doctags, the tables, the chunk seeds and the warnings,
+the bridge's and Python's; content.json differs on all 120 by its `"version"`
+line alone. docling-core 2.108.0 loads each 1.12.0 content.json with no
+warning and writes it back byte for byte.
+
+A reader on docling-core 2.107.1 refuses all 120: "Doc version 1.12.0
+incompatible with SDK schema version 1.11.0". 2.108.0's
+`compat.project_to(doc, "1.11.0")` writes each as 2.107.1 did, byte for
+byte. WebShot leaves that projection to whoever needs the older schema:
+content.json's schema is docling-core's, and the manifest records the
+version that wrote it. An
+install outside the lock may still resolve docling-core 2.106 or 2.107, which
+docling-slim allows, and stamps 1.11.0 under the same contract.
+
+### P143-3 — the change
+
+The stamp says what the runs follow, so nothing in the bridge changes.
+`test_content_json_is_stamped_with_the_schema_its_runs_follow` pins 1.12.0
+with the reason above, and also asserts that docling-core dates the contract
+from 1.11.0, the reason a later stamp is read as it is. The pin still fails
+on the next schema, so whoever lands it reads that schema for what it does to
+the runs, as here. With docling-core 2.107.1 the test fails on the pin.
+
+The 24 goldens move by those two lines each, edited from HEAD, so no raster
+digest or OCR confidence of the recording machine enters them (P16-7). Under
+the golden check's portable profile, each case's content.json digest is the
+one CI's fresh capture with 2.108.0 printed on the pull request, all 24.
+
+Looked at and not changed: docling now models a timed transcript, which is
+what `embedded_media` in assets.json carries beside content.json, a media
+element with its caption tracks. The HTML backend makes no track of a
+`<video>`, so the reason assets.json gives still holds, and writing captions
+into content.json as tracks would change the bundle's layout, not land a
+dependency.
