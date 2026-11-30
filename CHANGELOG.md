@@ -368,6 +368,15 @@ which records the measurements behind each change.
 
 ### Changed
 
+- **docling-core 2.108.0, and `content.json` is stamped schema 1.12.0.** The
+  new schema adds a track, a timed media transcript, which WebShot's HTML
+  backend never makes, and changes nothing an inline group's runs carry, so
+  the stamp still names the whitespace contract the runs follow (docs/09
+  P131). `content.json` differs by its stamp alone; every other surface is
+  unchanged in the golden corpus and the 120 HTML fixtures. docling-core
+  2.107.1 refuses to load a 1.12.0 document; 2.108's
+  `compat.project_to(doc, "1.11.0")` writes it as 2.107.1 did. doclang moves
+  to 0.10.1 with it. See docs/09 P143.
 - **When the fixed-box check cannot measure, clean mode hides a site's header
   or footer bar by its shape.** A fixed box at least half the window wide, at
   most a third of it tall, along its top or bottom edge, held to the bounds a

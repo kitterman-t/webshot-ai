@@ -90,12 +90,32 @@ def _lines(text: str) -> list[str]:
     return [line for line in text.splitlines() if line.strip()]
 
 
+#: The schema content.json is stamped with, read for what it changes in an
+#: inline group's runs. 1.11.0 made the inline whitespace contract the runs
+#: follow (docs/09 P131). 1.12.0, docling-core 2.108's, adds a track, a
+#: timed media transcript, with its list, its label and instant cues, and
+#: changes nothing a run carries or how a serializer joins runs: every HTML
+#: fixture read the same on every surface with 2.107.1 and with 2.108.0,
+#: and its content.json differed by the stamp alone (docs/09 P143). The
+#: next schema fails here until it has been read the same way, since a stamp
+#: the runs do not follow is the defect P131 found.
+STAMP = "1.12.0"
+
+
 def test_content_json_is_stamped_with_the_schema_its_runs_follow() -> None:
-    """Stamped 1.11.0, so docling-core loads it as it is: an older stamp is
-    one it migrates, stripping no run, with a warning."""
+    """Stamped with a schema that keeps the inline whitespace contract, so
+    docling-core loads it as it is: a stamp before the contract is one it
+    migrates, stripping no run, with a warning."""
+    from docling_core.types.doc.common.constants import (
+        INLINE_WHITESPACE_CONTRACT_VERSION,
+    )
+
     result = _result()
     document = json.loads(result.document_json)
-    assert document["version"] == "1.11.0"
+    assert document["version"] == STAMP
+    # docling-core still dates the contract from 1.11.0, so a later stamp is
+    # one it reads the runs of as they are.
+    assert INLINE_WHITESPACE_CONTRACT_VERSION == "1.11.0"
     _, warned = _loaded(result.document_json)
     assert warned == []
     runs = {
