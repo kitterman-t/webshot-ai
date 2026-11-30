@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Quotation marks</title>
+<!-- docs/09 P144. Every quoted word here is made up, so each can be searched
+     for whole. The markup holds no quotation marks: the browser draws a
+     <q>'s from CSS, by the language of the element it is in, and a page's
+     CSS can draw others or none. Plain, the marks touch the text either
+     side; with a margin, they are drawn apart from it. The depth that picks
+     the pair counts through the page: the quotation drawn without its close
+     mark leaves the one after it a quotation inside a quotation. The marks
+     a page writes into the snapshot's attribute itself are not drawn. -->
+<style>
+  body { font: 16px/1.5 sans-serif; margin: 2rem; max-width: 40rem; }
+  .bare q { quotes: none; }
+  .reset q::before, .reset q::after { content: none; }
+  .guillemets q { quotes: "\00AB" "\00BB"; }
+  .opened q::after { content: none; }
+  .unmarked q::after { content: no-close-quote; }
+  .spaced q { margin: 0 .5em; }
+</style>
+</head>
+<body>
+<h1>Quoted field notes</h1>
+<p>A ves<q>trel</q>ian ridge.</p>
+<p>The guide said <q>torvelish</q>, then left.</p>
+<p>She wrote <q>the <q>marn</q> stone</q> twice.</p>
+<p>Spoken in its own tongue, <q lang="de">halvesk</q> still.</p>
+<p lang="fr-CH">Il dit <q>sel <q>vor</q> ane</q>.</p>
+<p lang="de-AT">Er sagt <q>Kalvenstrom</q>.</p>
+<p class="bare">Bare: dor<q>ven</q>ish and <q>plenk</q> alone.</p>
+<p class="reset">Reset: <q>quorrel</q> here.</p>
+<p class="guillemets">Styled: <q>yaskel</q>.</p>
+<p class="spaced">Spaced: mor<q>del</q>vin.</p>
+<p>Claimed: <q data-webshot-quotes='["[", "]"]'>trovish</q> and <span data-webshot-quotes='["[", "]"]'>brasel</span>.</p>
+<table>
+<caption>Table of <q>brennish</q> rows</caption>
+<tr><th>Name</th><th>Use</th></tr>
+<tr><td>gelt</td><td>a test</td></tr>
+</table>
+<pre>print(<q>zelt</q>)</pre>
+<p class="unmarked">Unmarked: tel<q>vos</q>ka.</p>
+<p class="opened">Half: <q>skelda</q> drawn.</p>
+<p>After it: <q>wendrel</q>.</p>
+<h2>End</h2>
+<p>End of the notes.</p>
+</body>
+</html>

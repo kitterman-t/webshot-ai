@@ -368,6 +368,18 @@ which records the measurements behind each change.
 
 ### Changed
 
+- **docling-slim 2.152.0, and a quotation reads with the marks the page draws
+  for it.** A browser draws a `<q>`'s quotation marks from CSS, so its markup
+  holds none, and no text surface did: `He said <q>no</q>, then left.` read
+  "He said no , then left." where the page shows "He said “no”, then left."
+  docling-slim 2.151 writes the marks from the markup alone, so a quotation
+  a reset style sheet draws without (`quotes: none`) gained them, and one
+  drawn apart from a word read `un" break" able`. The snapshot now records
+  the marks each `<q>` is drawn with, by the page's CSS, its language and the
+  depth Chromium counts, in `content.html` as `data-webshot-quotes`; every
+  text surface carries them where the page draws them, spelled straight as
+  every curly quote is: `He said "no", then left.` docling-slim's floor is
+  2.152.0. See docs/09 P144.
 - **docling-core 2.108.0, and `content.json` is stamped schema 1.12.0.** The
   new schema adds a track, a timed media transcript, which WebShot's HTML
   backend never makes, and changes nothing an inline group's runs carry, so

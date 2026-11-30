@@ -24155,3 +24155,188 @@ element with its caption tracks. The HTML backend makes no track of a
 `<video>`, so the reason assets.json gives still holds, and writing captions
 into content.json as tracks would change the bundle's layout, not land a
 dependency.
+
+
+
+## P144 — docling-slim 2.151 writes a quotation's marks from its markup alone (2026-11-30)
+
+Dependabot's update of docling-slim from 2.150.1 to 2.151.1 (webshot-ai
+#158) failed 9 tests on Linux and macOS under every Python, all in
+`tests/test_span_joins.py` and all over a `<q>`. The golden corpus and
+parity passed: no case holds a `<q>`. Rebased onto P143 while this was
+written, the update now takes 2.152.0, which is docling-slim's floor.
+
+### P144-1 — the upstream change
+
+docling-slim 2.151.0 writes the quotation marks of every `<q>` into its
+text (docling #5388, "Add the quotation marks of inline quotations"). Read
+from the two wheels, the HTML backend now inserts an open mark as each
+`<q>`'s first text and a close mark as its last before it walks the page.
+The pair comes from the nearest `lang` on the `<q>` or an ancestor, out of a
+table of 15 languages with English for the rest, and a `<q>` inside another
+takes the inner pair. The backend then spells “ ” ‘ ’ straight, as it spells
+the page's own (P58). 2.151.1 changes nothing more in it, and 2.152.0
+changes nothing WebShot reads: its `html_backend.py` is 2.151.1's byte for
+byte, and the abstract backend gains only `load_media`, which nothing on
+WebShot's path calls. 2.151.0's other HTML changes (a `<th>`'s `scope`,
+UTF-8 read without a declared charset, hidden headings, one caption for a
+figure of several images, the spaces beside a `<br>` in a `<pre>`, decoded
+local image paths) moved no test and no golden.
+
+The 9 failures had one cause:
+
+- `x un<q>break</q>able y`, measured touching at both edges, read
+  `x un"break"able y`.
+- Six cases of the measured-edge test read `x un" break" able y`. The bridge
+  writes the space for an edge the page draws apart at the start of the text
+  after it (P131), inside the `<q>`, and the backend then put its mark before
+  that space.
+- `fra<q>mel</q>t` in `span_joins.html`, whose CSS sets `quotes: none`, read
+  `fra"mel"t`: the "framelt" failures, without a browser and in the capture.
+
+### P144-2 — what the page shows
+
+In Chromium 159, Playwright's, `x un<q>break</q>able y` with no CSS reads
+"x unbreakable y" as selection text, as `innerText` and as `textContent`.
+The PDF's text layer reads "x un“break”able y". The marks are generated
+content, the `<q>`'s `::before` and `::after` computing to `open-quote` and
+`close-quote`, and the selection and `innerText` hold none (P70-6). The
+drawing holds them, by language (`de` „break“, `fr` «break», `ja`
+「break」), with the inner pair inside another `<q>`, and none under
+`quotes: none`, `quotes: "" ""` or a reset style sheet's `content: none`.
+Chromium takes `quotes: auto`'s marks from the language of the element the
+`<q>` is in: a `<q lang="de">` in an English paragraph is drawn “ ”, and a
+`<q lang="en">` in a German one „ “. docling takes the `<q>`'s own.
+
+So the text surfaces now carry a quotation's marks where the page draws
+them, and only there. P48 judged joins by the selection text, where it and
+the drawing agree. Where they disagree, over margins and generated content,
+P70-6 followed the drawing, which the PDF prints, and P70-9 listed a
+quotation's marks as a gap no surface held: `sel<q>var</q>ont` read "sel var
+ont" where the page shows "sel“var”ont". The marks are also the only thing
+that says the words are a quotation. docling's marks as they come do not
+match the page either: read from the markup alone, they stand where a reset
+style sheet draws none, in its 15 languages' pairs where Chromium draws
+others, and inside the space of an edge drawn apart.
+
+`tests/fixtures/quotation_marks.html` has 19 `<q>`, one for each way a page
+draws one, on 16 lines. Captured, master's `content.txt` matches the PDF's
+text, spelled as docling spells it, on 2 of the 16; it reads `A ves trel
+ian ridge.` and `The guide said torvelish , then left.`. The bump alone
+matches 4; it reads `A ves" trel" ian ridge.`, `Bare: dor"ven"ish`,
+`Styled: "yaskel" .` and `Il dit «sel «vor» ane» .`. This change matches all
+16.
+
+### P144-3 — the fix
+
+**The snapshot records the marks.** `data-webshot-quotes` on every `<q>`
+holds the open and the close mark the page draws for it, as a JSON array,
+each `""` where it draws none. A mark is drawn where the pseudo-element's
+content is `open-quote` or `close-quote` and the pair is not empty. Under
+`quotes: none` there is no pair. A list of strings is the page's own pairs.
+Under `auto` the pair is the default style sheet's for the language of the
+element the `<q>` is in. The snapshot looks that language up as Chromium
+does: the whole tag, then the tag without its last subtag, `_` read as `-`.
+`QUOTATION_MARKS` holds 38 entries, measured from Chromium's drawing of two
+nested `<q>` under all 676 two-letter tags and 54 longer ones, regional and
+three-letter. It lists a tag only where the lookup would not otherwise find
+its marks.
+
+The pair is picked by depth, and Chromium's depth is a count through the
+page, not the `<q>`'s nesting: an `open-quote` adds one and a `close-quote`
+takes one away, drawn or not. The fixture's first draft caught it. A `<q>`
+drawn without its close mark left every later `<q>` drawn with ‘ ’, where
+the nesting said “ ”. The snapshot counts the same way, over the `<q>`
+elements that have a box. It removes a page's own `data-webshot-quotes`
+first, as it removes its other attributes.
+
+**The measurement leaves the marks out.** `data-webshot-touches` named no
+edge of a `<q>` drawn with its marks, since a mark is wider than the
+tolerance. A text surface now carries the mark, so the text beside it
+touches the mark. A `<q>`'s own `open-quote` and `close-quote` are left out
+of the gap as P70-16 leaves out a printed address, and so are
+`no-open-quote` and `no-close-quote`, which draw nothing; the edge is judged
+by the margins, paddings and borders between. `sel<q>var</q>ont` now touches
+at both edges; one with a margin still does not.
+
+**The bridge writes them.** `write_quotation_marks` writes each `<q>`'s
+recorded marks as its text, just inside its tags, and hands the element on
+as a `<span>`, which docling reads as it reads a `<q>` but for the marks; a
+test pins that docling still marks a `<q>`. It runs before every other
+reader of the page, so each reads the marks where the page shows them. In
+the backend's items, a mark joins or keeps apart as the edge was measured,
+and the space of an edge drawn apart stands outside the mark (`mor "del"
+vin`). The readers of chrome and captions (P70-3) match the backend's items
+again. On the bump alone, a nav's `Read <q>Holvar</q> first` moved to the
+body and reached `content.md`, and a nested table's caption with a `<q>` was
+reported as a caption that could not be attached. A `<q>` with no attribute,
+from a snapshot taken before this change or markup read without one, takes
+English's marks, as the default style sheet draws a page of no known
+language. The checks for the characters the bridge keeps for itself (U+E000,
+U+FDD2) read the page with its marks written, since a page's `quotes` can
+draw them.
+
+### P144-4 — what moved
+
+`content.html` of a page with a `<q>` gains the attribute on each, and its
+touching edges are named; `content.json`'s origin hash follows it. In
+`tests/test_span_joins.py`:
+
+- A `<q>` without a recorded pair reads with English's marks, as a page
+  without CSS draws it. The expected lines for `q` now hold them, with the
+  PDF's reading written in the test: `x un"break"able y` touching, and
+  `x un "break" able y` drawn apart.
+- `sel<q class="quoted">var</q>ont`, whose CSS sets “ ”, moved from the
+  pairs drawn apart to a quotation read whole, `sel"var"ont`. The PDF prints
+  "sel“var”ont", and the test checks both.
+- The capture names 43 touching edges, not 42: that `<q>`'s two.
+
+The golden corpus and parity pass unchanged: none of their pages holds a
+`<q>`.
+
+### P144-5 — what this does not cover
+
+- **Only a `<q>` moves the depth.** An `open-quote` elsewhere moves
+  Chromium's count too. A `<q>` in a blockquote whose `::before` is
+  `open-quote` is drawn ‘helvin’ and recorded “helvin”.
+- **Other generated content is not a mark.** `q::before { content: "“" }`
+  draws a mark the snapshot does not record, and that edge stays a gap
+  (P70-9).
+- **A language the measurement did not reach** takes its primary language's
+  marks, or English's. Chromium draws `pt-MZ` as `pt-PT`, «marvo “tesk”
+  lo», and the snapshot records `pt`'s, which are English's. A three-letter
+  language outside the 54 may differ the same way.
+- **Whitespace at a `<q>`'s edge inside it.** The snapshot measures no edge
+  beside whitespace (P70-6), so `x<q> yorvel</q>z`, drawn "x“ yorvel”z",
+  reads `x " yorvel"z`.
+- **docling's spelling.** “ ” ‘ ’ read straight, and other marks as drawn,
+  so a German quotation reads `„Kalvenstrom"` (P58).
+
+### P144-6 — the tests
+
+`tests/test_quotation_marks.py` reads markup carrying the attribute as the
+snapshot writes it, with no browser:
+
+- The recorded marks stand against the text, touching or drawn apart, with
+  the space outside the mark. The page's own marks are kept, an empty pair
+  reads as a span, an open mark alone is kept alone, and marks that are
+  markup characters read as text.
+- A `<q>` with no attribute, or one that is not a pair of strings, reads
+  with English's marks, and the inner pair inside another.
+- docling's backend marks a `<q>` from its markup and not a `<span>`.
+- The marks reach `content.md`, `content.txt`, the chunks and
+  `content.json`.
+- A nested table's caption and a nav's item read as the backend's do.
+- A page with no `<q>` is returned as it was, and marks holding U+E000
+  bring the warning a page's own U+E000 does.
+- The rewriting is exact: the tags, the attributes, the marks, a nested
+  `<q>` and a `<q/>`.
+
+Then it captures the fixture end to end. `content.html` must record the 19
+pairs, name the edges a mark touches and not those a margin keeps apart,
+and carry no page's own attribute. The PDF must print the 16 lines, and
+every text surface must hold each as docling spells it, with no warning.
+Last, it renders two nested `<q>` under each of the 38 tags in
+`QUOTATION_MARKS`, under tags the lookup shortens, and under tags it does
+not list. It checks that the marks the snapshot records are the ones
+Chromium prints.

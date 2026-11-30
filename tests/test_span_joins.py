@@ -40,6 +40,7 @@ from webshot.capture.snapshot import (
     INLINE_TAGS,
     MATH_ATTRIBUTE,
     MEASURED_INLINE_TAGS,
+    QUOTES_ATTRIBUTE,
     TOUCH_ATTRIBUTE,
 )
 from webshot.extract import docling_bridge
@@ -108,18 +109,34 @@ HANGING = (("kelvar", "dostrel"), ("morvish", "plendor"))
 BOXED = (("zorbel", "quintar"), ("krev", "moltan"), ("Hessel", "Wiki"))
 #: Pairs that touch in the markup, inline, and are drawn apart: a bullet
 #: between margins, a separator in generated content, a line break in
-#: generated content, padded labels, quotation marks, and a span with margins
-#: whose own attribute names both edges as touching.
+#: generated content, padded labels, and a span with margins whose own
+#: attribute names both edges as touching.
 DRAWN_APART = (
     ("Ploskar", "\N{BULLET}"),
     ("\N{BULLET}", "Vendrel"),
     ("Halvenk", "Ostrim"),
     ("Quendril", "Moskav"),
     ("Tarvish", "Elgrove"),
-    ("sel", "var"),
-    ("var", "ont"),
     ("plin", "dor"),
     ("dor", "vesk"),
+)
+#: The quotation the page draws with its marks, each against the text beside
+#: it: as every text surface reads it, and as the PDF prints it. Until docs/09
+#: P144 the marks were a gap no surface held, and the parts read "sel var
+#: ont". docling spells a curly quote straight, as it spells the page's own
+#: (P58).
+QUOTED = (
+    'sel"var"ont',
+    "sel\N{LEFT DOUBLE QUOTATION MARK}var\N{RIGHT DOUBLE QUOTATION MARK}ont",
+)
+#: The marks the snapshot records on the fixture's two `<q>`: none where its
+#: CSS sets `quotes: none`, and English's where it sets them back (P144).
+RECORDED_QUOTES = (
+    ("<q>", ["", ""]),
+    (
+        '<q class="quoted">',
+        ["\N{LEFT DOUBLE QUOTATION MARK}", "\N{RIGHT DOUBLE QUOTATION MARK}"],
+    ),
 )
 
 _TOUCHES_RE = re.compile(rf'\s{TOUCH_ATTRIBUTE}="[^"]*"')
@@ -133,9 +150,15 @@ def _snapshot(page: str, *, touching: bool) -> str:
     """`page` as a snapshot carries it: without the page's own touch
     attributes, which the snapshot removes, and with `touching` with both
     edges of every measured element named, as a snapshot of a page that draws
-    each such part against the text beside it records them."""
+    each such part against the text beside it records them, and with the
+    marks it records on each `<q>` (docs/09 P144). Without `touching` it is a
+    snapshot from before P70, which records neither."""
     page = _TOUCHES_RE.sub("", page)
     if touching:
+        for start, marks in RECORDED_QUOTES:
+            page = page.replace(
+                start, f"{start[:-1]} {QUOTES_ATTRIBUTE}='{json.dumps(marks)}'>"
+            )
         page = _MEASURED_START_RE.sub(rf"<\1 {_TOUCHING}", page)
     return page
 
@@ -194,7 +217,7 @@ def test_a_word_with_a_part_in_a_span_reads_as_one_word() -> None:
     }
     for name, surface in surfaces.items():
         words = _words(surface)
-        for word in (*JOINED, *PUNCTUATED):
+        for word in (*JOINED, *PUNCTUATED, QUOTED[0]):
             assert word in words, (name, word)
         for left, right in (*SPACED, *BROKEN, *HANGING):
             assert f"{left}{right}" not in surface, (name, left, right)
@@ -230,8 +253,8 @@ def test_every_inline_element_joins_the_text_it_touches(tag: str) -> None:
     formats or links wherever it touches (P48), any other where the snapshot
     measured it touching (P70)."""
     touching = f" {_TOUCHING}" if tag in MEASURED_INLINE_TAGS else ""
-    assert (
-        _line(f"<p>x un<{tag}{touching}>break</{tag}>able y</p>") == "x unbreakable y"
+    assert _line(f"<p>x un<{tag}{touching}>break</{tag}>able y</p>") == _quoted(
+        tag, "x unbreakable y"
     )
 
 
@@ -253,7 +276,21 @@ def test_a_measured_element_joins_only_at_an_edge_the_snapshot_named(
     """No attribute, an empty one, or tokens the snapshot never writes join
     nothing; each edge named joins that edge."""
     attribute = "" if touches is None else f' {TOUCH_ATTRIBUTE}="{touches}"'
-    assert _line(f"<p>x un<{tag}{attribute}>break</{tag}>able y</p>") == line
+    assert _line(f"<p>x un<{tag}{attribute}>break</{tag}>able y</p>") == _quoted(
+        tag, line
+    )
+
+
+def _quoted(tag: str, line: str) -> str:
+    """`line` as the page draws it when "break" is in `tag`. A `<q>` whose
+    marks no snapshot recorded is drawn with the default style sheet's, as a
+    page without CSS draws it. The PDF Chromium 159 prints of
+    `x un<q>break</q>able y` reads
+    "x un\N{LEFT DOUBLE QUOTATION MARK}break\N{RIGHT DOUBLE QUOTATION MARK}able y",
+    the marks touching the text either side, and docling spells them
+    straight (docs/09 P144, P58). Chromium's selection text and `innerText`
+    hold no marks, as they hold no generated content."""
+    return line.replace("break", '"break"') if tag == "q" else line
 
 
 def test_an_element_docling_formats_joins_without_the_evidence() -> None:
@@ -511,7 +548,7 @@ def test_every_text_surface_reads_each_word_whole(captured: dict[str, str]) -> N
     for name in ("content.md", "content.txt", "chunks.jsonl"):
         surface = _plain(captured[name])
         words = _words(surface)
-        for word in (*JOINED, *PUNCTUATED, "yarbistle"):
+        for word in (*JOINED, *PUNCTUATED, "yarbistle", QUOTED[0]):
             assert word in words, (name, word)
         for left, right in (*SPACED, *BROKEN, *HANGING, *BOXED, *DRAWN_APART):
             assert f"{left}{right}" not in surface, (name, left, right)
@@ -524,10 +561,10 @@ def test_the_pdf_reads_the_same_words(captured: dict[str, str]) -> None:
     """The ground truth the bundle now agrees with: no space inside a made-up
     word, and whitespace wherever the page keeps two apart. Read as substrings,
     since pypdf runs a table's cells together ("skovaldera test"). A pair drawn
-    apart prints with what the page draws between, a bullet, a separator,
-    quotation marks or a line break, and never as one word."""
+    apart prints with what the page draws between, a bullet, a separator or a
+    line break, and never as one word. A quotation prints with its marks."""
     pdf = captured["pdf"]
-    for word in (*JOINED, "yarbistle"):
+    for word in (*JOINED, "yarbistle", QUOTED[1]):
         assert word in pdf, word
     for left, right in (*SPACED, *BROKEN, *HANGING, *BOXED):
         assert re.search(rf"{left}\s+{right}", pdf), (left, right)
@@ -576,8 +613,17 @@ def test_the_snapshot_records_each_edge_drawn_touching(
     line with no gap, and no other: not one drawn apart, not one beside
     whitespace, not a box's, and not the edges a page claimed for itself.
     An element docling formats or links is measured too (docs/09 P70-11):
-    the bold in a span, the bold before one and the link before one."""
+    the bold in a span, the bold before one and the link before one. A
+    `<q>`'s own marks are left out of the gap, since every surface carries
+    them (P144): the quoted `<q>` touches at both edges, where until P144 its
+    marks kept both apart, and it and the one the page draws without marks
+    each record what they draw."""
     html = captured["content.html"]
+    no_marks = "[&quot;&quot;,&quot;&quot;]"
+    english = (
+        "[&quot;\N{LEFT DOUBLE QUOTATION MARK}&quot;,"
+        "&quot;\N{RIGHT DOUBLE QUOTATION MARK}&quot;]"
+    )
     for written in (
         f"ka<span {_TOUCHING}>lin</span>dric",
         f"kel<span {_TOUCHING}><span {_TOUCHING}>mo</span>ra</span>vine",
@@ -594,11 +640,12 @@ def test_the_snapshot_records_each_edge_drawn_touching(
         "<span>Halvenk</span><span>Ostrim</span>",
         "<span>Quendril</span><span>Moskav</span>",
         "<span>Tarvish</span><span>Elgrove</span>",
-        "sel<q>var</q>ont",
+        f'fra<q {QUOTES_ATTRIBUTE}="{no_marks}" {_TOUCHING}>mel</q>t',
+        f'sel<q {QUOTES_ATTRIBUTE}="{english}" {_TOUCHING}>var</q>ont',
         "So plin<span>dor</span>vesk",
     ):
         assert written in html, written
-    assert html.count(TOUCH_ATTRIBUTE) == 42
+    assert html.count(TOUCH_ATTRIBUTE) == 43
     formatted = [
         match.group(1)
         for tag in _JOINED_TAGS
