@@ -24044,6 +24044,8 @@ The wrapped address reaches the PDF's text layer in pieces, a line break where
 it wrapped. No text surface of the bundle carries a printed address (P70-16),
 so only a reader of the PDF's own text sees the break.
 
+
+
 ## P142 — pypdf 7.1 takes an outline item's fields by keyword only (2026-11-29)
 
 On 2026-11-27 the dependency watch opened "dependencies: updates have
