@@ -66,6 +66,7 @@ from ..config import CaptureOptions
 from .columns import COLUMN_TEXT_CHARACTERS, COLUMNS_SCRIPT, ColumnBlock, column_blocks
 from .long_tables import printable_width_px
 from .pdf import print_geometry
+from .round_trip import RoundTrip, at_width, unsettled_message
 
 LOGGER = logging.getLogger("webshot")
 
@@ -516,6 +517,9 @@ class WideBoxes:
     released: int = 0
     #: The printed width it read with a probe print, when it printed one.
     width: int | None = None
+    #: A warning for each round trip to a narrower width that the page did
+    #: not put itself back from (`round_trip.unsettled_message`, docs/09 P145).
+    unsettled: tuple[str, ...] = ()
 
 
 async def release_wide_boxes(page: AsyncPage, options: CaptureOptions) -> WideBoxes:
@@ -541,57 +545,72 @@ async def release_wide_boxes(page: AsyncPage, options: CaptureOptions) -> WideBo
     no capped box's content still runs past its own edge, which would print
     it over what is beside the box; otherwise they are taken off, so a page
     this cannot help prints as it would have. The viewport is put back
-    afterwards, because the bundle is extracted from this page next.
+    afterwards, because the bundle is extracted from this page next, and a
+    page that rebuilt part of itself for the narrow window is given time to
+    put it back (`round_trip.at_width`, docs/09 P145).
     """
     viewport = page.viewport_size
     if viewport is None:
         return WideBoxes()
     nominal = printable_width_px(options)
-    try:
-        await page.set_viewport_size({"width": nominal, "height": viewport["height"]})
-        gate = await page.evaluate(
+    async with at_width(page, nominal) as gate_trip:
+        gate = await gate_trip.evaluate(
             CLIPPED_TEXT_SCRIPT, [0, nominal, 0, nominal, EDGE_SLACK_PX]
         )
-    finally:
-        await page.set_viewport_size(viewport)
+    unsettled = _unsettled(
+        gate_trip, "at the paper's width", "to find lines cut at its edge"
+    )
     if not gate["count"]:
-        return WideBoxes()
+        return WideBoxes(unsettled=unsettled)
     width = await printed_width(page, options)
     if width is None:
-        return WideBoxes()
-    try:
-        await page.set_viewport_size({"width": width, "height": viewport["height"]})
-        before = await page.evaluate(
-            CLIPPED_TEXT_SCRIPT, [0, width, 0, width, EDGE_SLACK_PX]
-        )
-        if not before["count"]:
-            return WideBoxes(width=width)
-        marked = int(
-            await page.evaluate(
-                MARK_WIDE_BOXES_SCRIPT, [width, EDGE_SLACK_PX, REFLOWED_ATTRIBUTE]
-            )
-        )
-        if not marked:
-            return WideBoxes(width=width)
-        after = await page.evaluate(
-            CLIPPED_TEXT_SCRIPT, [0, width, 0, width, EDGE_SLACK_PX]
-        )
-        spilled = await page.evaluate(
-            OVERFLOWING_WIDE_BOX_SCRIPT, [REFLOWED_ATTRIBUTE, EDGE_SLACK_PX]
-        )
-        if int(after["count"]) < int(before["count"]) and spilled is None:
-            return WideBoxes(released=marked, width=width)
-        LOGGER.debug(
-            "Capping %d wide box(es) was undone: %d line(s) cut before, %d after%s.",
-            marked,
-            before["count"],
-            after["count"],
-            f", and {spilled} still overflows" if spilled else "",
-        )
-        await page.evaluate(UNMARK_WIDE_BOXES_SCRIPT, REFLOWED_ATTRIBUTE)
+        return WideBoxes(unsettled=unsettled)
+    async with at_width(page, width) as trip:
+        found = await _cap_wide_boxes(trip, width)
+    return WideBoxes(
+        released=found.released,
+        width=width,
+        unsettled=unsettled
+        + _unsettled(trip, "at its printed width", "to cap boxes wider than the page"),
+    )
+
+
+async def _cap_wide_boxes(trip: RoundTrip, width: int) -> WideBoxes:
+    """Mark the wide boxes with the window at `width`, and keep the marks if they help."""
+    before = await trip.evaluate(
+        CLIPPED_TEXT_SCRIPT, [0, width, 0, width, EDGE_SLACK_PX]
+    )
+    if not before["count"]:
         return WideBoxes(width=width)
-    finally:
-        await page.set_viewport_size(viewport)
+    marked = int(
+        await trip.evaluate(
+            MARK_WIDE_BOXES_SCRIPT, [width, EDGE_SLACK_PX, REFLOWED_ATTRIBUTE]
+        )
+    )
+    if not marked:
+        return WideBoxes(width=width)
+    after = await trip.evaluate(
+        CLIPPED_TEXT_SCRIPT, [0, width, 0, width, EDGE_SLACK_PX]
+    )
+    spilled = await trip.evaluate(
+        OVERFLOWING_WIDE_BOX_SCRIPT, [REFLOWED_ATTRIBUTE, EDGE_SLACK_PX]
+    )
+    if int(after["count"]) < int(before["count"]) and spilled is None:
+        return WideBoxes(released=marked, width=width)
+    LOGGER.debug(
+        "Capping %d wide box(es) was undone: %d line(s) cut before, %d after%s.",
+        marked,
+        before["count"],
+        after["count"],
+        f", and {spilled} still overflows" if spilled else "",
+    )
+    await trip.evaluate(UNMARK_WIDE_BOXES_SCRIPT, REFLOWED_ATTRIBUTE)
+    return WideBoxes(width=width)
+
+
+def _unsettled(trip: RoundTrip, laid_out: str, why: str) -> tuple[str, ...]:
+    message = unsettled_message(trip, laid_out, why)
+    return (message,) if message else ()
 
 
 #: The fewest characters, spaces left out, a cut element's text must have for

@@ -470,6 +470,12 @@ there with its reason, and the run's job summary lists every skip.
     no capped box with content still running past its own edge; the capture
     log says how many. Only a page that cuts a line at the paper's nominal
     width pays for the probe print that decision needs (docs/09 P123-3).
+    Each round trip to a narrower width before the bundle, this one, the
+    scrolling tables' and the frames', MUST show the page the narrow window
+    for a frame and, once the window is put back, wait up to 2 s for the
+    page to undo what it changed in its document; a page that has not is a
+    warning, since the PDF and the bundle then show it as the narrow window
+    left it (docs/09 P145).
     Otherwise `--css` is the remedy (docs/09 P16-1, P16-4). Text that an
     `overflow: auto` or `scroll` box shows only when scrolled is lost the same
     way. A box capped by its own height that can grow without covering

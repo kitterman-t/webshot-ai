@@ -24340,3 +24340,187 @@ Last, it renders two nested `<q>` under each of the 38 tags in
 `QUOTATION_MARKS`, under tags the lookup shortens, and under tags it does
 not list. It checks that the marks the snapshot records are the ones
 Chromium prints.
+
+## P145 — clean mode's first round trip to the paper's width, and a page that rebuilt itself for it (2026-11-30)
+
+`tests/test_covered_text.py::test_clean_mode_hides_the_bar_of_a_page_that_rebuilds_itself`
+failed once, in master CI run 46522420855, job "tests (linux, py3.12)", on
+the self-hosted Linux runner (aarch64, Python 3.12.14), right after #416
+merged. The same commit passed on Python 3.11 and 3.13, on macOS, and in
+#416's own CI, and the job passed when it was re-run. The page is P135-1's
+rebuilding page (`covering_resize_rebuild_page.html`), and instead of the bar
+hidden as measured, the capture gave the fallback for a measurement that
+could not be made: "the page changed between the render and the check: page
+1 of the PDF holds 23 characters the measuring print does not". The 23 were
+`,filedfromtheharborwall`. The render had printed the byline the page makes
+for a narrow window, and the measuring print the one it makes for a wide
+one.
+
+### P145-1 — where the window was narrow
+
+Not in the covered-text check's own round trip, which P135-1 already waits
+for. The render itself printed a narrow page. Before the bundle, clean mode
+lays every page out at the paper's nominal width to learn whether it cuts a
+line at the page's edge (`release_wide_boxes`, P123-3), and puts the window
+back. Chromium runs a page's resize handlers at the next frame, with the
+window's size at that frame. When a frame lands in the few milliseconds the
+window is narrow, the page's handler sees 779 px and rebuilds the narrow byline at
+once. After the window is put back, it rebuilds the wide one 400 ms later.
+
+The capture was run with every viewport change and print stamped from
+Python, and every resize event and rebuild logged by the page, on one clock.
+In 2 of 4 cold runs a frame landed in that round trip and the narrow byline
+was made. Whether it reached the render depended on how long the bundle
+took. Cold, with docling still to load, the render came 1.3 to 5.5 s after
+the window was put back, long after the wide byline had returned. Warm, in a
+process that had captured before, the render came 30 ms after. Every pytest
+worker in CI's full run is warm by the time this test runs. A single test
+run on its own is not, which is why 8 serial and 16 concurrent runs of it
+passed on macOS.
+
+From a narrow render, two things can follow:
+
+- **The covered-text check records the page after the wide byline is back.**
+  The check's layout record, and its measuring print, hold the wide byline,
+  and the render the narrow one, so the text comparison (P97-4) fails the
+  measurement. That is the CI failure, and it needs the steps between the
+  render and the check (the pictures' reduction, reading the PDF's text, the
+  printed-width probe) to have taken longer than 400 ms on the loaded
+  runner, which was not measured there.
+  Reproduced on master's code with a frame drawn at each narrowing, docling
+  warm, and the printed-width probe delayed 500 ms: the same warning, in 2
+  runs of 2.
+- **It records the page before.** Both prints hold the narrow byline, the
+  check measures, and the test passes, while the delivered PDF prints
+  "By the quay desk, filed from the harbor wall" in a capture of a 1440 px
+  window. Reproduced on master's code with a frame drawn at each narrowing
+  and docling warm, in 2 runs of 2. That is the worse outcome: a green test
+  over a PDF whose words depend on whether a frame fell in a few
+  milliseconds.
+
+The same holds for every round trip before the bundle: the scrolling
+tables' release (P16-8) and the frames' fit (P16-16) narrow the window too,
+on the pages that need them, in either mode.
+
+### P145-2 — the fix
+
+Each round trip before the bundle now goes through `render/round_trip.at_width`:
+both of `release_wide_boxes`', `release_wide_tables`' and `fit_frames`'.
+
+- **The page sees the narrow window on every run.** While the window is
+  narrow, WebShot waits until the page has been sent a resize event at the
+  narrow width, and then for what its handlers queued. A page that reacts
+  to the narrow window now does so every time, not on the runs where a frame
+  happened to land, so its capture does not change from run to run. The
+  covered-text check's wait there, one frame or 100 ms (P123-1), was tried
+  first: with eight test workers at once, a test page that changes itself on
+  every narrow resize showed no change in 1 run of 3, so the 100 ms had run
+  out first. Waiting for the resize event waits for what the page's handlers
+  answer to. The listener goes on before the window is narrowed, so an event
+  that comes before WebShot looks is not missed. The wait is bounded at 2 s
+  (`NARROW_TOLD_MS`); only a page that is not drawn at all (P34) waits that
+  long.
+- **What the page changes is recorded.** A `MutationObserver` on the
+  document and its open shadow roots records the page's changes, with each
+  attribute's and text's value before, from before the window is narrowed
+  to one frame after it is put back. WebShot's own changes, made inside the
+  scripts it runs at that width (`RoundTrip.evaluate`), are dropped: the
+  records queued before such a script runs are taken first, and those queued
+  when it returns are thrown away. Nothing of the page's can run in between,
+  since the script runs to its end in one task, so a script that returns a
+  promise is refused. A change to a `data-webshot-` attribute is never the
+  page's.
+- **WebShot waits for the page to undo it.** Once the window is back, it
+  looks every 100 ms, up to `LAYOUT_SETTLE_MS` (2 s), until each attribute
+  and text is back as it was, each element the page added is gone, and each
+  it took away is back where it was, or replaced under the same parent by
+  one that looks the same. Looking the same means the same tags, classes,
+  styles, `hidden` and text all the way down, but not ids, which a framework
+  makes new for each rendering. A page that changed nothing is answered one
+  frame after the window is back.
+- **A page that does not come back is named.** It is left as it is, and a
+  warning names the round trip, its width and the first change still
+  standing, and says the PDF and the bundle show the page as the narrow
+  window left it. Before, such a page was printed the same way, but on some
+  runs only, and nothing said so.
+
+The page's document is compared, not its layout as P135-1 compares it,
+because these round trips change the layout on purpose: a capped box, a
+wrapped table and a grown frame each move the page, and a layout comparison
+would read that as the page not coming back. WebShot's own changes are told
+apart in the document, since it makes them inside its own scripts.
+
+Measured with `release_wide_boxes` alone, eight runs each, master against
+this change. `wide_flex_column_page.html` makes two round trips and does not
+react to them: a median of about 20 ms became 61 ms, about 20 ms for each round trip's
+two frames. `covering_resize_rebuild_page.html` makes one and rebuilds its
+byline: 3 ms became 446 ms, the time the page takes to put the wide byline
+back.
+
+### P145-3 — what moved
+
+- **The stuck page in clean mode has a third warning.** `covering_stuck_layout_page.html`
+  prepends a spacer at each narrow width and never takes it away. Clean
+  mode's first round trip now always shows it the narrow window, waits 2 s,
+  and names the spacer: "WebShot laid the page out at the paper's width,
+  779 px, to find lines cut at its edge, and put the window back. The page
+  changed its document then and had not changed it back 2 s later (the first
+  change: div.spacer, added), so the PDF and the bundle show the page as the
+  narrow window left it." `test_clean_mode_hides_a_bar_along_the_edge_it_could_not_measure`
+  expects it. Before, whether that spacer was made depended on the frame,
+  and the covered-text check's warning said `html from 0,0,1440,120` in 5
+  of 6 runs on master's code and `130` in the sixth; now it is `130` in 6 of
+  6.
+- **`release_wide_tables` returns a `WideTables`**, with the count and the
+  warning, where it returned the count.
+- No golden case holds a resize handler, so their pages make no change on
+  any round trip.
+
+### P145-4 — what this does not cover
+
+- **A change the page makes later than a frame after the window is back** is
+  not recorded: a narrow rendering that a framework's scheduler puts off
+  until after the window has been put back, say. The covered-text check's
+  comparison of the two prints still catches a render that the page changed
+  under, as it did here.
+- **What the document does not show.** A style set through the CSSOM rather
+  than an attribute, a canvas, a closed shadow root, a shadow root made
+  during the round trip, and a frame's own document.
+- **The head, scripts and styles.** A framework that styles its narrow
+  layout adds a style element for it and keeps it, and a wait for that to
+  go would cost 2 s on every such page. A page that swaps its layout by
+  rewriting a style element is not waited for.
+- **The probe prints.** `release_wide_boxes` and `fit_frames` print a page
+  to read the printed width, which runs a page's print handlers before the
+  render (P97-4). That is a different hazard, unchanged.
+- **The round trip after the last render.** The clipping check's is not
+  waited for: nothing printed follows it.
+- **A change unrelated to the window,** made in the few milliseconds the
+  record is open (a ticker's next item), is waited for like one the window
+  caused, and named in the warning if it stands. The warning says the page
+  changed then, not that the round trip changed it.
+
+### P145-5 — the tests
+
+`tests/fixtures/round_trip_byline_page.html` is the smallest page that
+shows it: no fixed box, a byline rebuilt for a narrow window at once and
+for a wide one 400 ms later, each with an id of its own, and a style
+element added for the narrow layout and kept.
+
+`tests/test_round_trip.py` draws a frame at each narrowing
+(`frames_while_narrow`), standing in for a loaded machine, so each test
+holds whatever the machine's load:
+
+- `release_wide_boxes` leaves the wide byline in place, and names nothing.
+  Master's code left the narrow one, in 3 runs of 3.
+- A clean capture prints the wide byline, and the bundle holds no narrow
+  one. Master's code printed the narrow one in each run after the first,
+  whose bundle paid for docling's load.
+- P135-1's rebuilding page in clean mode is measured, its bar hidden, and
+  the wide byline printed.
+- The wait is as long as the page takes, and nothing for a page that
+  changes nothing. WebShot's own style, class and child are not the page's,
+  and an asynchronous script is refused.
+- A class dropped again, and a byline replaced by one with a new id, are the
+  page put back. A spacer kept, text changed in place, and a byline replaced
+  by one of another class are named.

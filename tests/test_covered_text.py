@@ -1005,9 +1005,18 @@ def test_clean_mode_hides_a_bar_along_the_edge_it_could_not_measure(
     """The header bar along the window's top is hidden and the page printed
     again; the round button in the corner is not a bar and stays. The page
     moves on every round trip, so the second measurement cannot be made
-    either, and names the button alone."""
+    either, and names the button alone. Clean mode's first round trip, before
+    the bundle, is named too: the page did not put itself back from it
+    (P145)."""
     warnings, text = _capture_file(tmp_path, STUCK, "--mode", "clean")
-    [warning, again] = warnings
+    [unsettled, warning, again] = warnings
+    assert unsettled == (
+        "WebShot laid the page out at the paper's width, 779 px, to find lines "
+        "cut at its edge, and put the window back. The page changed its document "
+        "then and had not changed it back 2 s later (the first change: "
+        "div.spacer, added), so the PDF and the bundle show the page as the "
+        "narrow window left it."
+    )
     assert warning.startswith(STUCK_REASON)
     assert warning.endswith(
         ", so clean mode hid a fixed bar along the top or bottom edge of the "

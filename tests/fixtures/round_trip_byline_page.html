@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A tide report whose byline is rebuilt when the window is resized</title>
+<!-- docs/09 P145. Clean mode lays a page out at the paper's width before the
+     bundle and the render (render/clipping.release_wide_boxes) and puts the
+     window back. This page's script rebuilds its byline on each resize, as a
+     framework that renders one byline for a narrow window and another for a
+     wide one does: for a narrow window at once, with a longer byline, and
+     for a wide one 400 ms later, as a debounced handler would. Each rebuild
+     makes a new element with an id of its own, as a framework's does, and the
+     first narrow one adds a style element for the narrow layout and keeps
+     it. Whenever a frame was drawn while the window was narrow, the render
+     that followed at once printed the narrow byline in a capture of a wide
+     window. The page has no fixed or sticky box, so nothing else lays it out
+     at another width before the render. All of the text is invented. -->
+<style>
+  html, body { margin: 0; padding: 0; }
+  body { font: 16px/30px sans-serif; color: #111; background: #fff; }
+  .column { width: 380px; margin-left: 20px; }
+  .line, .byline { height: 30px; margin: 0; white-space: nowrap; overflow: hidden; }
+</style>
+</head>
+<body>
+<div class="column">
+  <div class="line">Tide report for the harbor</div>
+  <p class="byline" id="byline-0">By the quay desk</p>
+  <div class="line">High water at the north quay, 06:12.</div>
+  <div class="line">Low water at the north quay, 12:31.</div>
+</div>
+<script>
+  let made = 0;
+  const rebuild = () => {
+    const wide = window.innerWidth >= 1000;
+    if (!wide && !document.getElementById("narrow-styles")) {
+      const styles = document.createElement("style");
+      styles.id = "narrow-styles";
+      styles.textContent = ".byline-compact { letter-spacing: 0; }";
+      document.head.append(styles);
+    }
+    made += 1;
+    const fresh = document.createElement("p");
+    fresh.id = `byline-${made}`;
+    fresh.className = wide ? "byline" : "byline byline-compact";
+    fresh.textContent = wide ? "By the quay desk" : "By the quay desk, filed from the harbor wall";
+    document.querySelector(".byline").replaceWith(fresh);
+  };
+  let timer = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(timer);
+    if (window.innerWidth < 1000) rebuild();
+    else timer = setTimeout(rebuild, 400);
+  });
+</script>
+</body>
+</html>

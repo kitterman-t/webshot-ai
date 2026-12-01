@@ -28,6 +28,7 @@ from playwright.async_api import Page as AsyncPage
 from ..capture.snapshot import FLAT_TREE_JS, LOCATOR_JS, VISIBLE_JS
 from ..config import CaptureOptions
 from .clipping import EDGE_SLACK_PX, printed_width
+from .round_trip import at_width, unsettled_message
 
 LOGGER = logging.getLogger("webshot")
 
@@ -198,9 +199,11 @@ async def fit_frames(page: AsyncPage, options: CaptureOptions) -> FrameFit:
     """Grow each frame the page can script to its document, at the printed width.
 
     Measured with the viewport narrowed to the width Chromium prints at, read
-    back from Chromium as the clipping check does, and put back afterwards. A
-    frame sized at the capture's width would be too short wherever the print is
-    narrower, because the frame's text wraps into more lines there.
+    back from Chromium as the clipping check does, and put back afterwards,
+    with time for a page that rebuilt part of itself for the narrow window to
+    put it back (`round_trip.at_width`, docs/09 P145). A frame sized at the
+    capture's width would be too short wherever the print is narrower,
+    because the frame's text wraps into more lines there.
     """
     try:
         if not await page.evaluate(HAS_FRAME_CONTENT_JS):
@@ -218,12 +221,10 @@ async def fit_frames(page: AsyncPage, options: CaptureOptions) -> FrameFit:
     if width is None:
         return FrameFit(warnings=[_unmeasured("the printed width could not be read")])
     try:
-        await page.set_viewport_size({"width": width, "height": viewport["height"]})
-        found = await page.evaluate(FIT_FRAMES_JS, EDGE_SLACK_PX)
+        async with at_width(page, width) as trip:
+            found = await trip.evaluate(FIT_FRAMES_JS, EDGE_SLACK_PX)
     except PlaywrightError as exc:
         return FrameFit(warnings=[_unmeasured(f"measuring failed: {exc}")])
-    finally:
-        await page.set_viewport_size(viewport)
     warnings = []
     for frame in found["clipped"]:
         where = f"The frame at `{frame['locator']}`"
@@ -242,6 +243,11 @@ async def fit_frames(page: AsyncPage, options: CaptureOptions) -> FrameFit:
                 "shows that text. content.html and everything built from it hold the "
                 "frame's whole text."
             )
+    unsettled = unsettled_message(
+        trip, "at its printed width", "to fit its frames to their documents"
+    )
+    if unsettled:
+        warnings.append(unsettled)
     return FrameFit(released=int(found["released"]), warnings=warnings)
 
 

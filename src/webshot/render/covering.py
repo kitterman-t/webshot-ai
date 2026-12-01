@@ -83,6 +83,7 @@ from .pdfium_bridge import (
     page_count,
     read_ink,
 )
+from .round_trip import LAYOUT_POLL_MS, LAYOUT_SETTLE_MS, SETTLE_SCRIPT
 
 LOGGER = logging.getLogger("webshot")
 
@@ -510,15 +511,6 @@ RECORD_LAYOUT_SCRIPT = r"""() => {
     return layout.size;
 }"""
 
-#: A frame, or 100 ms where a page that is not being drawn never gives one
-#: (docs/09 P37), then whatever that frame queued: long enough for a resize to
-#: be laid out and for the handlers the page runs on it at once.
-SETTLE_SCRIPT = r"""async () => {
-    await Promise.race([new Promise(resolve => requestAnimationFrame(() => resolve())),
-                        new Promise(resolve => setTimeout(resolve, 100))]);
-    await new Promise(resolve => setTimeout(resolve, 0));
-}"""
-
 #: How many fixed or sticky boxes the page has, counted as `MARK_BOXES_SCRIPT`
 #: chooses them, and nothing else: run just before the
 #: render, so the check after it knows a box was printed even when the box is
@@ -563,13 +555,6 @@ async def count_printed_boxes(page: AsyncPage) -> int | None:
         LOGGER.debug("Counting the fixed and sticky boxes failed: %s", exc)
         return None
 
-
-#: How long the layout check waits for a page that moved to put itself back,
-#: and how often it looks again meanwhile. A news page that rebuilt its byline
-#: for the narrow layout put the wide one back 300 ms to a second after the
-#: window was, under load on a shared machine (docs/09 P135-1).
-LAYOUT_SETTLE_MS = 2000
-LAYOUT_POLL_MS = 100
 
 #: How many elements' layout changed since `MARK_BOXES_SCRIPT` recorded it,
 #: and the first of them with its two positions. Run in a later turn of the
