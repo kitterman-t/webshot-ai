@@ -27,6 +27,7 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from ..errors import UsageError
 from ..render.clipping import RELEASED_BOXES_PAST_FRAME_SCRIPT, printed_frame
+from ..render.round_trip import at_width, unsettled_message
 from .headings import SEEN_HEADING_SCRIPT
 
 LOGGER = logging.getLogger("webshot")
@@ -2269,7 +2270,7 @@ async def has_scrolling_tables(page: Page) -> bool:
     return found
 
 
-async def release_wide_tables(page: Page, width: int) -> int:
+async def release_wide_tables(page: Page, width: int) -> WideTables:
     """Let a scrolling table wrap for print where it then fits the page, and count them.
 
     A table in an `overflow-x: auto` wrapper prints the columns scrolled into
@@ -2284,14 +2285,15 @@ async def release_wide_tables(page: Page, width: int) -> int:
     capture's viewport. It is kept only if its content then fits its own box
     and the box sits inside the page. A table too wide even wrapped keeps
     scrolling, and the clipping check reports it. The viewport is put back
-    afterwards, because the bundle is extracted from this page next.
+    afterwards, because the bundle is extracted from this page next, and a
+    page that rebuilt part of itself for the narrow window is given time to
+    put it back (`render/round_trip.at_width`, docs/09 P145).
     """
     viewport = page.viewport_size
     if viewport is None:
-        return 0
-    try:
-        await page.set_viewport_size({"width": width, "height": viewport["height"]})
-        released: int = await page.evaluate(
+        return WideTables()
+    async with at_width(page, width) as trip:
+        released: int = await trip.evaluate(
             f"""([edge, slack]) => {{
                 const scrolling = {SCROLLING_TABLE_TEST};
                 let count = 0;
@@ -2310,9 +2312,21 @@ async def release_wide_tables(page: Page, width: int) -> int:
             }}""",
             [width, 1.0],
         )
-    finally:
-        await page.set_viewport_size(viewport)
-    return released
+    message = unsettled_message(
+        trip, "at its printed width", "to let its scrolling tables wrap"
+    )
+    return WideTables(released=released, unsettled=(message,) if message else ())
+
+
+@dataclass(frozen=True, slots=True)
+class WideTables:
+    """What `release_wide_tables` did."""
+
+    #: Scrolling tables let wrap.
+    released: int = 0
+    #: A warning when the page did not put itself back from the round trip
+    #: to the printed width (`render/round_trip.unsettled_message`, P145).
+    unsettled: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

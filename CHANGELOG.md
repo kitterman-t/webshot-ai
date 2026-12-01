@@ -572,6 +572,16 @@ which records the measurements behind each change.
   first classes that name it alone, so a header named by its state classes is
   hidden, and the `--exclude` offered matches it next time. See docs/09
   P135-1.
+- **Clean mode waits for a page that rebuilt itself for the paper's width.**
+  Before the bundle, clean mode lays every page out at the paper's width
+  and puts the window back. A page that rebuilt its byline for a narrow
+  window put the wide one back 400 ms later, and the render, which came at
+  once, printed the narrow one, on the runs where a frame happened to fall
+  in the few milliseconds the window was narrow. Every round trip before the
+  bundle (that one, the scrolling tables' and the frames') now shows the
+  page the narrow window for a frame and waits up to 2 s for it to undo
+  what it changed in its document. A page that does not is left as it is,
+  and a warning names the first change still standing. See docs/09 P145.
 - **Headings the PDF prints in display type are no longer named as missing.**
   PDFium ran the words of a tightly set heading together, and split a widely
   set one into letters, so the headings check named headings the PDF held. A

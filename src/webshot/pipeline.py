@@ -95,6 +95,7 @@ from .capture.prepare import (
     LazyLoadPass,
     NoiseRemoval,
     TextWait,
+    WideTables,
     _wait_for_fonts_and_images,
     adopt_stylesheet,
     consent_dialogs_message,
@@ -916,6 +917,7 @@ async def capture_open_page(
         wide = WideBoxes()
         if options.mode == "clean":
             wide = await release_wide_boxes(page, options)
+            warnings.extend(wide.unsettled)
             if wide.released:
                 LOGGER.info(
                     "Capped %d box(es) wider than the printed page at their "
@@ -935,10 +937,12 @@ async def capture_open_page(
                 if wide.width and not wide.released
                 else await printed_width(page, options)
             )
-            wrapped = await release_wide_tables(page, width) if width else 0
-            if wrapped:
+            tables = await release_wide_tables(page, width) if width else WideTables()
+            warnings.extend(tables.unsettled)
+            if tables.released:
                 LOGGER.info(
-                    "Let %d scrolling table(s) wrap to fit the printed page.", wrapped
+                    "Let %d scrolling table(s) wrap to fit the printed page.",
+                    tables.released,
                 )
         # After the stylesheets, which size the frames, and after the release
         # of the boxes inside them (P16-17), which lengthens their documents;

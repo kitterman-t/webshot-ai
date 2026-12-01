@@ -53,7 +53,7 @@ async def _release(html: str) -> dict[str, object]:
             await page.emulate_media(media="print")
             found = await has_scrolling_tables(page)
             width = await printed_width(page, options) if found else None
-            released = await release_wide_tables(page, width) if width else 0
+            released = (await release_wide_tables(page, width)).released if width else 0
             marks = await page.evaluate(
                 """() => [...document.querySelectorAll('[data-webshot-wrapped]')]
                     .map(e => e.id)"""
