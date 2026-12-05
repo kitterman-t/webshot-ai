@@ -24,6 +24,8 @@ times every enclosing group's, which is the `opacity` a reader sees.
 from __future__ import annotations
 
 import ctypes
+import functools
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -230,6 +232,66 @@ def page_characters(pdf: Path | bytes) -> tuple[str, ...]:
         document.close()
 
 
+#: White, the paper's colour, which Chromium fills every printed page with: a
+#: shape filled with it prints nothing a reader sees.
+_PAPER = (255, 255, 255)
+
+
+def blank_pages(pdf: Path | bytes, margin: float) -> tuple[int, ...]:
+    """The numbers of the pages that paint nothing within `margin` points of
+    their edges: no text, no image, no shading, and no shape in a colour but
+    white (docs/09 P150-2).
+
+    A form is looked into, not counted. Each page is read only until the
+    first thing it shows.
+    """
+    name = pdf.name if isinstance(pdf, Path) else "the PDF"
+    try:
+        document = pdfium.PdfDocument(str(pdf) if isinstance(pdf, Path) else pdf)
+    except pdfium.PdfiumError as exc:
+        raise PdfInkError(f"PDFium could not open {name}: {exc}") from exc
+    try:
+        blank: list[int] = []
+        for index in range(len(document)):
+            page = document[index]
+            try:
+                width, height = page.get_size()
+                inside = (margin, margin, width - margin, height - margin)
+                shown = _walk(
+                    raw.FPDFPage_CountObjects,
+                    raw.FPDFPage_GetObject,
+                    page.raw,
+                    0,
+                    None,
+                    1.0,
+                    None,
+                    [],
+                    {},
+                    stop=functools.partial(_shows, inside=inside),
+                )
+            finally:
+                page.close()
+            if not shown:
+                blank.append(index + 1)
+        return tuple(blank)
+    except pdfium.PdfiumError as exc:
+        raise PdfInkError(f"PDFium could not read {name}: {exc}") from exc
+    finally:
+        document.close()
+
+
+def _shows(ink: Ink, inside: Box) -> bool:
+    """Whether `ink` prints something a reader can see within `inside`."""
+    left, bottom, right, top = _clip(ink.box, inside)
+    if right <= left or top <= bottom or ink.kind == "form":
+        return False
+    if ink.kind == "path":
+        return ink.color is not None and ink.alpha > 0 and ink.color != _PAPER
+    if ink.kind == "text":
+        return ink.alpha > 0
+    return True
+
+
 def read_ink(pdf: bytes) -> tuple[PageInk, ...]:
     """Every page's objects in paint order, and its characters."""
     try:
@@ -309,12 +371,14 @@ def _walk(
     clip: Box | None,
     inks: list[Ink],
     orders: dict[int | None, int],
-) -> None:
+    stop: Callable[[Ink], bool] | None = None,
+) -> bool:
     """Append the objects in `parent`, and in each form inside it, in paint order.
 
     `matrix` carries the parent's space to the page's (`None` on the page
     itself), `alpha` is the parent's groups' alpha, and `clip` is the parent's
-    clip on the page.
+    clip on the page. With `stop`, the walk ends at the first object it
+    accepts, and says whether it did.
     """
     for position in range(count(parent)):  # type: ignore[operator]
         handle = get(parent, position)  # type: ignore[operator]
@@ -350,18 +414,19 @@ def _walk(
                 drawn_alpha = 0.0
         order = len(inks)
         orders[_address(handle)] = order
-        inks.append(
-            Ink(
-                order=order,
-                kind=kind,
-                box=box if own_clip is None else _clip(box, own_clip),
-                color=color,
-                alpha=drawn_alpha,
-            )
+        ink = Ink(
+            order=order,
+            kind=kind,
+            box=box if own_clip is None else _clip(box, own_clip),
+            color=color,
+            alpha=drawn_alpha,
         )
+        inks.append(ink)
+        if stop is not None and stop(ink):
+            return True
         if kind == "form" and depth < _MAX_DEPTH:
             local = _matrix(handle)
-            _walk(
+            if _walk(
                 raw.FPDFFormObj_CountObjects,
                 raw.FPDFFormObj_GetObject,
                 handle,
@@ -371,7 +436,10 @@ def _walk(
                 own_clip,
                 inks,
                 orders,
-            )
+                stop,
+            ):
+                return True
+    return False
 
 
 def _address(handle: Any) -> int | None:

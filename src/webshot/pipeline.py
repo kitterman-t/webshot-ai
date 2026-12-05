@@ -44,6 +44,13 @@ from .bundle.localpaths import LocalPathRecorder
 from .bundle.manifest import BUNDLE_FORMAT
 from .bundle.publish import announce_replacements, publish_ai_bundle, sha256_file
 from .bundle.videos import VideoEnrichment, enrich_with_videos
+from .capture.carousels import (
+    Carousels,
+    carousels_warning,
+    has_carousels,
+    named_carousels,
+    release_carousels,
+)
 from .capture.collapsed import (
     Collapsed,
     Opened,
@@ -130,7 +137,12 @@ from .capture.removals import (
     settle_removals,
 )
 from .capture.session import CrashWatch, launch_context
-from .capture.watch_page import WATCH_PAGE_NOISE, is_watch_page, watch_page_note
+from .capture.watch_page import (
+    WATCH_PAGE_CSS,
+    WATCH_PAGE_NOISE,
+    is_watch_page,
+    watch_page_note,
+)
 from .config import CaptureOptions, CaptureResult
 from .errors import (
     AuthenticationError,
@@ -144,11 +156,13 @@ from .errors import (
     certificate_hint,
     http2_refusal_hint,
     is_unreachable,
+    page_script_location,
 )
 from .ocr.engine import OcrEngine, resolve_engine
 from .outputlock import OutputLock
 from .protected.assemble import build_protected_viewer_artifacts
 from .protected.viewer import capture_sharepoint_pdf_viewer
+from .render.blank_pages import find_blank_pages
 from .render.clipping import (
     WideBoxes,
     clipping_warnings,
@@ -171,6 +185,7 @@ from .render.covering import (
     unmeasured_boxes,
 )
 from .render.embed import collect_payloads, embed_bundle
+from .render.flow import flow_warnings, reflowed_messages
 from .render.frames import fit_frames
 from .render.gradients import untile_gradients
 from .render.images import image_reduction_warnings, reduce_oversized_images
@@ -185,8 +200,11 @@ from .render.pdf import header_footer_options, is_tagged, render_pdf, validate_p
 from .render.pdfium_bridge import PdfInkError, legible_page_texts, page_texts
 from .render.text_layer import (
     WallWords,
+    image_alt_texts,
     printed_share,
     printed_text_warning,
+    unprinted_paragraphs,
+    unprinted_paragraphs_warning,
     wall_words,
     wall_words_warning,
 )
@@ -451,12 +469,27 @@ def _bundle_errors(destination: Path) -> Iterator[None]:
     is the same failure arriving from the filesystem instead of the parser, and
     the spec gives "bundle build/publish failure" its own code precisely so a
     caller can tell it from a generic environment problem.
+
+    So is a script of the page's that threw from inside one of WebShot's: a
+    getter or a DOM method the page had replaced. That is not a capture whose
+    result does not add up, the 5 every other Playwright error gets, and the
+    PDF alone can still be made (docs/09 P157-1).
     """
     try:
         yield
     except OSError as exc:
         raise BundleBuildError(
             f"The AI bundle at {destination} could not be built: {exc}"
+        ) from exc
+    except PlaywrightError as exc:
+        location = page_script_location(exc)
+        if location is None:
+            raise
+        first = str(exc).strip().splitlines()[0]
+        raise BundleBuildError(
+            f"The AI bundle could not be built: a script of the page's, at "
+            f"{location}, raised an error inside the script WebShot reads the "
+            f"page with ({first}). --no-ai-bundle captures the PDF without it."
         ) from exc
 
 
@@ -573,6 +606,9 @@ class _PrintChecks:
     unreadable: str | None = None
     #: The printed-text share's warning, when it has one.
     unprinted: str | None = None
+    #: The warning for the bundle's paragraphs the PDF lacks, when the share
+    #: did not speak (docs/09 P155-3).
+    paragraphs: str | None = None
     #: The wall-words check's warning, or the one that says the PDF's text
     #: could not be read when there is no share to say it (docs/09 P124-2).
     walled: str | None = None
@@ -673,6 +709,7 @@ async def capture_open_page(
     ai_staging_directory: Path | None = None
     ai_result: AIBundleResult | None = None
     bundle_text: str | None = None
+    alt_texts: tuple[str, ...] = ()
     enrichment = VideoEnrichment()
     crash = CrashWatch(page)
     lazy: LazyLoadPass | None = None
@@ -798,8 +835,11 @@ async def capture_open_page(
         if options.mode == "clean":
             # After the isolation, whose root it keeps: a rule that matches
             # the content region, or what holds it, is wrong about it (docs/09
-            # P132-1).
-            noise_removal = await hide_noise(page, noise, noise_words)
+            # P132-1). So is one that matches the page's only title, or the
+            # byline under it that names the authors it declares (P156-1).
+            noise_removal = await hide_noise(
+                page, noise, noise_words, discovered.declared_names
+            )
             kept_noise = kept_noise_message(noise_removal)
             if kept_noise:
                 LOGGER.info(kept_noise)
@@ -886,6 +926,11 @@ async def capture_open_page(
         await adopt_stylesheet(page, BASE_PRINT_CSS)
         if options.mode == "clean":
             await adopt_stylesheet(page, CLEAN_PRINT_CSS)
+        if watch_page:
+            # The watch page's own layout for print: its chapter strip wraps,
+            # and the gap above the comments clean mode hid goes (docs/09
+            # P150-2, P150-3).
+            await adopt_stylesheet(page, WATCH_PAGE_CSS)
         if options.extra_css:
             extra_css = options.extra_css.read_text(encoding="utf-8")
             await adopt_stylesheet(page, extra_css)
@@ -939,6 +984,11 @@ async def capture_open_page(
         if options.mode == "clean":
             wide = await release_wide_boxes(page, options)
             warnings.extend(wide.unsettled)
+            # In the same layout at the paper's width: a block squeezed beside
+            # floats cleared below them, and an inline box taller than a page
+            # let break between pages (docs/09 P156-2, P156-3).
+            for reflowed in reflowed_messages(wide.reflowed):
+                LOGGER.info(reflowed)
             if wide.released:
                 LOGGER.info(
                     "Capped %d box(es) wider than the printed page at their "
@@ -952,18 +1002,37 @@ async def capture_open_page(
         # the width of this same layout. A width that cannot be read releases
         # nothing, and the clipping check after the render says it could not
         # measure.
-        if await has_scrolling_tables(page):
-            width = (
-                wide.width
-                if wide.width and not wide.released
-                else await printed_width(page, options)
-            )
+        scrolling_tables = await has_scrolling_tables(page)
+        # A carousel, measured where the tables are and for the same reasons,
+        # after them, whose wrapping cannot move a slide; laid out in clean
+        # mode, and in either mode named where its slides stay hidden (docs/09
+        # P155-4). Only a page with one at the window's width pays for the
+        # round trip.
+        with_carousels = await has_carousels(page)
+        width = wide.width if wide.width and not wide.released else None
+        if width is None and (scrolling_tables or with_carousels):
+            width = await printed_width(page, options)
+        if scrolling_tables:
             tables = await release_wide_tables(page, width) if width else WideTables()
             warnings.extend(tables.unsettled)
             if tables.released:
                 LOGGER.info(
                     "Let %d scrolling table(s) wrap to fit the printed page.",
                     tables.released,
+                )
+        carousels = Carousels()
+        if with_carousels:
+            carousels = (
+                await release_carousels(page, width, unroll=options.mode == "clean")
+                if width
+                else Carousels(unread="the width the page prints at could not be read")
+            )
+            warnings.extend(carousels.unsettled)
+            if carousels.unrolled:
+                LOGGER.info(
+                    "Laid out the slides of %d carousel(s) one under another for "
+                    "print.",
+                    carousels.unrolled,
                 )
         # After the stylesheets, which size the frames, and after the release
         # of the boxes inside them (P16-17), which lengthens their documents;
@@ -990,6 +1059,11 @@ async def capture_open_page(
             )
             if folded:
                 warnings.append(folded)
+            scrolled_away = carousels_warning(
+                carousels, bundle_text=None, unrolling=options.mode == "clean"
+            )
+            if scrolled_away:
+                warnings.append(scrolled_away)
         clock.mark("capture")
 
         # How the bundle spells this machine's paths. Inactive, and so the
@@ -1043,6 +1117,21 @@ async def capture_open_page(
             if folded:
                 warnings.append(folded)
                 ai_result.warnings.append(folded)
+            # Where the hidden slides' text is, read from the bundle as the
+            # closed regions' is (docs/09 P155-4).
+            scrolled_away = carousels_warning(
+                carousels, bundle_text=bundle_text, unrolling=options.mode == "clean"
+            )
+            if scrolled_away:
+                warnings.append(scrolled_away)
+                ai_result.warnings.append(scrolled_away)
+            # An image's alt text is a line of the bundle's text that the PDF
+            # prints as the image (docs/09 P155-3).
+            alt_texts = image_alt_texts(
+                (ai_result.staging_directory / "content.html").read_text(
+                    encoding="utf-8"
+                )
+            )
             clock.mark("extract")
 
         if ai_result and options.videos:
@@ -1212,7 +1301,29 @@ async def capture_open_page(
                     checks.unprinted = printed_text_warning(printed)
                     if checks.unprinted:
                         checks.walls = await access_walls(page)
-                        checks.unprinted = printed_text_warning(printed, checks.walls)
+                        checks.unprinted = printed_text_warning(
+                            printed,
+                            checks.walls,
+                            carousels=named_carousels(carousels.kept),
+                        )
+                    else:
+                        # A share above the floor can average a loss away,
+                        # so each long paragraph is compared too; one that
+                        # a closed region's warning or a carousel's names
+                        # is left to it (docs/09 P155-3). Not after the
+                        # share's warning, which says the PDF lacks much
+                        # more than a paragraph.
+                        checks.paragraphs = unprinted_paragraphs_warning(
+                            unprinted_paragraphs(
+                                bundle_text,
+                                checks.texts,
+                                alt_texts=alt_texts,
+                                named=[
+                                    *(r.text for r in folded_regions.regions),
+                                    *(c.text for c in carousels.kept),
+                                ],
+                            )
+                        )
             # A wall can hold the article back from the page itself, so the
             # bundle and the PDF agree on a teaser and the share above is
             # whole: what is left to see is the wall's own words where the
@@ -1318,6 +1429,8 @@ async def capture_open_page(
             record(checks.unprinted)
         if checks.walled:
             record(checks.walled)
+        if checks.paragraphs:
+            record(checks.paragraphs)
         if hidden_boxes:
             record(hidden_boxes_message(hidden_boxes))
         if hidden_bars:
@@ -1368,6 +1481,13 @@ async def capture_open_page(
         overprinted = await find_overprinted_text(checks.covering, temporary_output)
         if overprinted:
             record(overprinted)
+        # The PDF as delivered, before an appendix is bound to it: a page
+        # with nothing on it, as a trailing margin or two page breaks in a
+        # row leave (docs/09 P150-2).
+        crash.step = "checking the printed pages for one that prints nothing"
+        blank = await find_blank_pages(temporary_output, options)
+        if blank:
+            record(blank)
         # After the render, so the check cannot move what it checks: it prints
         # the page a second time and narrows the viewport, and the PDF is
         # already written. Before embedding, which copies the warnings into
@@ -1390,6 +1510,13 @@ async def capture_open_page(
         in_columns = columns_warning(clipping.columns, clipping.columns_unread)
         if in_columns:
             record(in_columns)
+        # So are the lines squeezed beside floats and the inline boxes cut at
+        # each page's edge that clean mode did not, or could not, put back
+        # together (P156-2, P156-3).
+        for broken in flow_warnings(
+            clipping.flow, mode=options.mode, unread=clipping.flow_unread
+        ):
+            record(broken)
         if enrichment.walkthroughs:
             # Between printing and embedding: the appendix changes the
             # file's page count and its bytes, and both are measured below.

@@ -7,7 +7,9 @@ the printed pages said when the video was published or captured. Clean mode
 now hides the bar, the player and the rail, opens the description, and prints
 the publication date and channel the page declares, with the capture's date,
 in the footer. Faithful mode prints the page as it was shown. The bar clean
-mode hides is page chrome to the headings check too (docs/09 P123-5).
+mode hides is page chrome to the headings check too (docs/09 P123-5). The
+footer's date and channel are the video's, never those of the comment the
+site nests in the video's structured data (docs/09 P150-1).
 
 The fixtures in tests/fixtures/watch_page/ are served by a route under the
 site's own address, so the profile's address test sees a watch page and no
@@ -26,7 +28,7 @@ from playwright.async_api import Browser, BrowserContext, Playwright, Route
 from pypdf import PdfReader
 
 from webshot import pipeline
-from webshot.capture.discover import DiscoveredMetadata
+from webshot.capture.discover import DiscoveredMetadata, read_metadata
 from webshot.capture.session import launch_context
 from webshot.capture.watch_page import is_watch_page, watch_page_note
 from webshot.cli import main
@@ -37,7 +39,31 @@ FIXTURE = FIXTURES / "watch.html"
 WATCH = "https://www.youtube.com/watch?v=abcdefghijk"
 #: A watch page whose only `<h1>` is the site's name, in the bar.
 MASTHEAD_TITLE = "https://www.youtube.com/watch?v=lmnopqrstuv"
-PAGES = {WATCH: FIXTURE, MASTHEAD_TITLE: FIXTURES / "masthead_title.html"}
+#: A watch page whose first VideoObject nests a comment (docs/09 P150-1).
+COMMENTED = "https://www.youtube.com/watch?v=qrstuvwxyz0"
+#: A watch page whose details end a few pixels short of a page, followed by
+#: the site's gap above its comments (docs/09 P150-2).
+TRAILING = "https://www.youtube.com/watch?v=trailmargin"
+#: A watch page whose description holds the chapter strip (docs/09 P150-3).
+CHAPTERED = "https://www.youtube.com/watch?v=chapterstri"
+PAGES = {
+    WATCH: FIXTURE,
+    MASTHEAD_TITLE: FIXTURES / "masthead_title.html",
+    COMMENTED: FIXTURES / "commented.html",
+    TRAILING: FIXTURES / "trailing_margin.html",
+    CHAPTERED: FIXTURES / "chapters.html",
+}
+#: The strip's titles, the second longer than the two lines it is clamped to.
+CHAPTERS = (
+    "Winter moorings",
+    "Scraping the hull and painting it before the spring inspection",
+    "The first crossing",
+    "Summer crowds",
+    "Lighthouse keepers",
+    "Autumn gales",
+    "Rebuilding the north landing",
+    "Tidewater homecoming",
+)
 
 
 @pytest.fixture
@@ -144,6 +170,79 @@ def test_a_title_in_the_bar_clean_mode_hides_is_not_named(
             "keeps it."
         ]
     ), report["warnings"]
+
+
+def test_a_comment_nested_in_the_video_is_not_its_date_or_channel() -> None:
+    """The site's first VideoObject states the video's `uploadDate` and
+    nests the top comment, with its own `dateCreated` and `author`, and no
+    author of the video's; the second states the channel. The comment's
+    date was the page's, and the commenter was joined to the channel
+    (docs/09 P150-1)."""
+    declared = read_metadata((FIXTURES / "commented.html").read_text("utf-8"))
+    assert (declared.date, declared.author) == ("2023-03-14", "Quayside Ferry Company")
+
+
+@pytest.mark.browser
+def test_the_footer_names_the_channel_and_the_upload_not_a_commenter(
+    tmp_path: Path, site: list[str]
+) -> None:
+    report, text, pages = _capture(tmp_path, url=COMMENTED)
+    today = datetime.now(UTC).date().isoformat()
+    note = f"Published 2023-03-14 by Quayside Ferry Company. Captured {today}."
+    assert all(note in " ".join(page.split()) for page in pages), pages
+    assert "tidewatcher" not in text
+    manifest = json.loads((Path(report["ai_bundle"]) / "manifest.json").read_text())
+    assert manifest["discovered_metadata"] == {
+        "title": "Rebuilding the north landing, week by week - VideoSite",
+        "author": "Quayside Ferry Company",
+        "date": "2023-03-14",
+        "sitename": "",
+    }
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize("mode", ["clean", "faithful"])
+def test_the_gap_above_the_hidden_comments_does_not_start_a_page(
+    tmp_path: Path, site: list[str], mode: str
+) -> None:
+    """The site's 24 px below the video's details spaces them from the
+    comments, which clean mode hides; left in the main column's height, it
+    started a second page holding only the header and footer (docs/09
+    P150-2). Faithful mode keeps it, and the page it starts is named."""
+    report, text, pages = _capture(tmp_path, "--mode", mode, url=TRAILING)
+    assert "The description ends here." in text
+    blank = [w for w in report["warnings"] if "prints nothing" in w]
+    if mode == "clean":
+        assert len(pages) == 1, pages
+        assert blank == []
+    else:
+        assert len(pages) == 2, pages
+        assert blank == [
+            "Page 2 of the PDF prints nothing inside its margins, where only the "
+            "running header and footer print: no text, no picture and no shape "
+            "but white. The page's layout ran onto it with nothing to print "
+            "there, as a trailing margin, a forced page break or an empty box "
+            "does, so the PDF has a blank page."
+        ]
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize("mode", ["clean", "faithful"])
+def test_the_chapter_strip_prints_every_chapter_whole(
+    tmp_path: Path, site: list[str], mode: str
+) -> None:
+    """The strip scrolls sideways on screen, clips what it does not show, and
+    caps its row at 160 px. Printed, it showed the cards that fit the page's
+    width, and a title released from its two-line clamp was cut at the cap
+    (docs/09 P150-3). Clean mode wraps it; faithful mode prints it as the
+    site shows it, as clean mode did before."""
+    _, text, _ = _capture(tmp_path, "--mode", mode, url=CHAPTERED)
+    printed = [title for title in CHAPTERS if title in text]
+    if mode == "clean":
+        assert printed == list(CHAPTERS)
+    else:
+        assert "Tidewater homecoming" not in printed
+        assert CHAPTERS[1] not in printed
 
 
 def test_only_a_watch_address_is_a_watch_page() -> None:

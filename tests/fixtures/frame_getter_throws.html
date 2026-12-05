@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A frame whose window a page script guards</title>
+<!-- docs/09 P157-1. A web archive's replay script replaces the getters of
+     an iframe's contentWindow and contentDocument, and the DOM's insertion
+     methods, so that it can rewrite every frame the page reads or inserts.
+     Wrapped twice, the getter calls the earlier wrapper as if it were the
+     browser's own, and every read recurses until the stack runs out. Its
+     insertion hook inserts the node first and then reads the inserted
+     frame's window, so the snapshot's copy of the page threw there. With the
+     fragment "#throws-first" the hook throws before it inserts, so the copy
+     loses the frame. All of the text is invented. -->
+<script>
+(() => {
+  const proto = HTMLIFrameElement.prototype;
+  // The replay script keeps the getter it finds as the browser's own, and
+  // reads each frame's window through that before letting a read go on.
+  const initFrame = frame => proto._get_contentWindow.call(frame);
+  const wrap = name => {
+    const found = Object.getOwnPropertyDescriptor(proto, name).get;
+    Object.defineProperty(proto, name, {
+      configurable: true,
+      get() { initFrame(this); return found.call(this); },
+    });
+    proto['_get_' + name] = found;
+  };
+  // Run twice, as on a page that loads it twice: the second time, the getter
+  // it finds is its own first wrapper, which calls itself through initFrame.
+  for (let pass = 0; pass < 2; pass += 1) { wrap('contentWindow'); wrap('contentDocument'); }
+  const first = location.hash === '#throws-first';
+  for (const name of ['appendChild', 'insertBefore', 'replaceChild']) {
+    const insert = Node.prototype[name];
+    Node.prototype[name] = function (node, ...rest) {
+      const frame = node && node.nodeType === 1 && node.localName === 'iframe';
+      if (frame && first) throw new TypeError('the replay script refused the frame');
+      const inserted = insert.call(this, node, ...rest);
+      if (frame) initFrame(node);
+      return inserted;
+    };
+  }
+})();
+</script>
+<style>
+  body { font: 16px/1.5 Georgia, serif; margin: 0 auto; max-width: 40rem; padding: 1rem; }
+  iframe { border: 1px solid #999; width: 100%; height: 6rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>The lighthouse keeper's log</h1>
+  <p>Before the frame: the keeper wrote the weather at dawn and at dusk.</p>
+  <iframe title="Tide table" srcdoc="<p style='font: 20px sans-serif'>Framed: high water at seven minutes past four.</p>"></iframe>
+  <p>After the frame: the log ends with the lamp trimmed for the night.</p>
+</main>
+</body>
+</html>

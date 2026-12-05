@@ -44,6 +44,25 @@ OCR_PDF_PREFIX = "Text recognized within visual asset"
 #: P135-7).
 OCR_LAYER_MIN_CONFIDENCE = 70.0
 
+#: An image no wider and no taller than this, in CSS px, is the size of an
+#: icon or an avatar, and its reading stays out of the PDF's text layer
+#: whatever the engine's confidence. A watch page's channel avatar, 36 by 36
+#: px, was read at 72.63 as a stray token and the channel's name, which the
+#: page prints beside it, and another's, 64 by 64 px, at 80.99, so a search of
+#: the PDF found the name twice (docs/09 P150-4). 64 is the larger of the two;
+#: the 112 by 64 px thumbnails beside them, whose readings were words, are
+#: wider.
+OCR_LAYER_ICON_SIZE = 64.0
+
+#: A reading with fewer letters and digits than this, in all, stays out of the
+#: PDF's text layer whatever the engine's confidence: "Bu" at 83.28 from a
+#: video's thumbnail, and P135-7's "me)" and "(9)". Counted in characters,
+#: not in dictionary words: a word list would depend on the OCR language and
+#: is not WebShot's to ship, and a line in a script written without spaces
+#: would count as one word (docs/09 P150-4). 4 is one more than the longest
+#: stray token measured.
+OCR_LAYER_MIN_CHARACTERS = 4
+
 #: `BASE_PRINT_CSS`'s rule for recognized text, for an element it cannot reach.
 OCR_TEXT_STYLE = "; ".join(OCR_TEXT_DECLARATIONS)
 
@@ -268,13 +287,27 @@ class VisualAsset:
     frame_content: Literal["dom", "screenshot"] | None = None
 
 
-def _doubtful(result: OCRResult) -> bool:
-    """Whether a reading stays out of the PDF's text layer: one its engine
-    gave a mean confidence under `OCR_LAYER_MIN_CONFIDENCE`. A reading with no
-    confidence reported goes in, as before."""
-    return (
-        result.confidence is not None and result.confidence < OCR_LAYER_MIN_CONFIDENCE
-    )
+def _left_out(asset: VisualAsset) -> Literal["doubted", "icon", "fragment"] | None:
+    """Why an asset's reading stays out of the PDF's text layer, or None when
+    it goes in. Tried in this order, so an asset is named for the first only:
+
+    - `doubted`: its engine gave a mean confidence under
+      `OCR_LAYER_MIN_CONFIDENCE` (docs/09 P135-7). A reading with no
+      confidence reported is not doubted;
+    - `icon`: the image is no larger than `OCR_LAYER_ICON_SIZE` either way;
+    - `fragment`: the reading holds fewer than `OCR_LAYER_MIN_CHARACTERS`
+      letters and digits (P150-4).
+    """
+    result = asset.ocr
+    if not result.text:
+        return None
+    if result.confidence is not None and result.confidence < OCR_LAYER_MIN_CONFIDENCE:
+        return "doubted"
+    if asset.width <= OCR_LAYER_ICON_SIZE and asset.height <= OCR_LAYER_ICON_SIZE:
+        return "icon"
+    if sum(character.isalnum() for character in result.text) < OCR_LAYER_MIN_CHARACTERS:
+        return "fragment"
+    return None
 
 
 #: The asset list `doubtful_text_message` writes, each entry's confidence in
@@ -299,6 +332,33 @@ def doubtful_text_message(assets: Sequence[VisualAsset]) -> str:
         "or an icon rather than of words, which a search of the PDF would find "
         "as the page's text. assets.json keeps "
         f"{'it' if one else 'each'} with its confidence."
+    )
+
+
+def left_out_text_message(
+    left_out: Sequence[tuple[VisualAsset, Literal["icon", "fragment"]]],
+) -> str:
+    """The manifest warning for the readings kept out of the PDF's text layer
+    for the image's size or the reading's length, in the assets' order, each
+    with its reason (docs/09 P150-4)."""
+    named = ", ".join(
+        f"{asset.id} ({asset.width:.0f} by {asset.height:.0f} px)"
+        if reason == "icon"
+        else f"{asset.id} (under {OCR_LAYER_MIN_CHARACTERS} letters and digits)"
+        for asset, reason in left_out
+    )
+    count = len(left_out)
+    one = count == 1
+    size = f"{OCR_LAYER_ICON_SIZE:.0f}"
+    return (
+        f"The text recognized in {'a visual asset' if one else f'{count} visual assets'}"
+        f" is not in the PDF's text layer: {named}. The reading of an image no "
+        f"larger than {size} by {size} px, the size of an icon or an avatar, and a "
+        f"reading of fewer than {OCR_LAYER_MIN_CHARACTERS} letters and digits are "
+        "left out, because a search of the PDF would find them as the page's text: "
+        "an avatar's reading repeats the name printed beside it, and a few letters "
+        "read from a picture are not words in it. assets.json keeps "
+        f"{'it' if one else 'each'}."
     )
 
 
@@ -349,8 +409,9 @@ async def capture_visual_assets(
     uncounted: list[str] = []
     #: Candidates whose capture raised, shown or not.
     capture_failures = 0
-    #: Assets whose reading is kept out of the PDF's text layer.
+    #: Assets whose reading is kept out of the PDF's text layer, by reason.
     doubtful: list[VisualAsset] = []
+    trimmed: list[tuple[VisualAsset, Literal["icon", "fragment"]]] = []
 
     for index in range(len(found)):
         element = _locate(page, found[index]["frames"], index)
@@ -484,6 +545,7 @@ async def capture_visual_assets(
             if ocr_result.text:
                 description_parts.append(f"{OCR_PDF_PREFIX}: {ocr_result.text}")
             description = " | ".join(dict.fromkeys(description_parts))[:4000]
+            left_out = _left_out(asset)
             await element.evaluate(
                 """(element, data) => {
                     element.setAttribute('data-webshot-asset-id', data.id);
@@ -505,6 +567,28 @@ async def capture_visual_assets(
                         try { top = window.top.document; } catch {}
                         if (element.getRootNode() !== top) span.setAttribute('style', data.ocrStyle);
                         element.insertAdjacentElement('afterend', span);
+                        // The layer spans its containing block from the top of
+                        // the picture's line, so pictures side by side, or in
+                        // one flex or grid box, put theirs over each other: a
+                        // text reader read "...asset asset-012:" and then
+                        // "asset-013: arXiv", the two labels' words dealt out
+                        // by where each starts (docs/09 P157-4). One that would
+                        // lie over another's, or within a pixel of it, joins
+                        // that one as its next sentence. A flex or grid box
+                        // places them all at its start whatever the width, and
+                        // pictures on one line at this width share no line at
+                        // a narrower one that they did not share here.
+                        const box = span.getBoundingClientRect();
+                        for (const other of span.getRootNode().querySelectorAll('[data-webshot-ocr-text="true"]')) {
+                            if (other === span) continue;
+                            const near = other.getBoundingClientRect();
+                            if (near.left < box.right && box.left < near.right
+                                && near.top < box.bottom + 1 && box.top < near.bottom + 1) {
+                                other.textContent += ' ' + data.ocrText;
+                                span.remove();
+                                break;
+                            }
+                        }
                     }
                     if (data.renderedCanvas && element.tagName === 'CANVAS') {
                         const image = document.createElement('img');
@@ -534,7 +618,7 @@ async def capture_visual_assets(
                     # (docs/09 P135-4).
                     "ocrText": f"{OCR_PDF_PREFIX} {asset_id}: "
                     + " ".join(ocr_result.text.split())
-                    if ocr_result.text and not _doubtful(ocr_result)
+                    if ocr_result.text and left_out is None
                     else "",
                     "renderedCanvas": rendered_canvas,
                     "ocrStyle": OCR_TEXT_STYLE,
@@ -546,8 +630,10 @@ async def capture_visual_assets(
             # both a saved asset and a failure, with nothing in the page or
             # the snapshot pointing at it (docs/09 P23-2).
             assets.append(asset)
-            if ocr_result.text and _doubtful(ocr_result):
+            if left_out == "doubted":
                 doubtful.append(asset)
+            elif left_out is not None:
+                trimmed.append((asset, left_out))
             if asset.kind == "video" and still_loading:
                 # Not "its current visual frame": the image is of the browser
                 # waiting for one, at whatever angle its spinner had reached,
@@ -577,6 +663,8 @@ async def capture_visual_assets(
                 warnings.append(f"Could not capture visual element {index + 1}: {exc}")
     if doubtful:
         warnings.append(doubtful_text_message(doubtful))
+    if trimmed:
+        warnings.append(left_out_text_message(trimmed))
     if over_cap:
         # "At least" when a frame could not be counted: the number is then a
         # floor, and saying it plainly would make it read as the total.

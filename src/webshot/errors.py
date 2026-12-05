@@ -19,6 +19,7 @@ down to one of them (docs/09 P5-1):
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:  # pragma: no cover - typing only; config imports this module
@@ -174,6 +175,39 @@ def http2_refusal_hint(detail: str) -> str:
         "how some bot checks refuse an automated browser. If the page opens in "
         "your own browser, save it there and capture the saved file."
     )
+
+
+#: A stack frame's location, as V8 writes one inside a Playwright error: the
+#: script's address, line and column, in parentheses after a function's name
+#: or alone. WebShot's own scripts are evaluated, not loaded, so their frames
+#: read `<anonymous>` or `eval at evaluate (...)` and never an address.
+_PAGE_FRAME = re.compile(
+    r"^\s+at (?:.*? \()?((?:https?|file|blob):[^()\s]+?:\d+:\d+)\)?\s*$"
+)
+
+
+def page_script_location(exc: BaseException) -> str | None:
+    """Where a page's own script raised the error one of WebShot's died of.
+
+    The innermost frame of the stack a Playwright error carries says where the
+    exception was thrown. When that is a script the page loaded, the page's
+    code threw from inside WebShot's script: a getter or a DOM method it had
+    replaced. An archive's replay script did, and the run exited 5, "capture
+    integrity failure", for an exception that was the page's (docs/09 P157-1).
+    `None` for any other error, WebShot's own included, and for a message with
+    no stack.
+    """
+    from playwright.async_api import Error as PlaywrightError
+
+    if not isinstance(exc, PlaywrightError):
+        return None
+    for line in str(exc).splitlines()[1:]:
+        if not line.lstrip().startswith("at "):
+            continue
+        # The first frame is the innermost: the one that threw.
+        found = _PAGE_FRAME.match(line)
+        return found.group(1) if found else None
+    return None
 
 
 def classify(exc: BaseException) -> int:

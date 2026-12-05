@@ -28,7 +28,12 @@ import pytest
 from pypdf import PdfReader
 
 from conftest import serve
-from webshot.capture.prepare import UNMOVED_STEPS, LazyLoadPass, lazy_load_warning
+from webshot.capture.prepare import (
+    UNMOVED_STEPS,
+    LazyLoadPass,
+    lazy_load_warning,
+    same_address,
+)
 from webshot.cli import main
 
 PAGES = Path(__file__).resolve().parent / "fixtures" / "scroll_pass"
@@ -39,6 +44,9 @@ def site() -> Iterator[str]:
     class _Pages(http.server.BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             name = self.path.split("?", 1)[0].lstrip("/")
+            # A web archive's replay address, whatever snapshot it names.
+            if name.startswith("web/"):
+                name = "replay_readdresses_itself.html"
             path = PAGES / name
             if not name or not path.is_file():
                 self.send_error(404)
@@ -142,6 +150,64 @@ def test_a_page_that_marks_its_fragment_is_scrolled_to_the_end(
     assert not [w for w in report["warnings"] if "changed its address" in w]
     assert not [w for w in report["warnings"] if "lazy-load" in w.lower()]
     assert "The first story ends with the harbor master" in markdown
+
+
+@pytest.mark.browser
+def test_an_archive_replay_that_readdresses_itself_is_scrolled_to_the_end(
+    tmp_path: Path, site: str
+) -> None:
+    """docs/09 P157-2: `/web/<ts>if_/<page>` rewritten to `/web/<ts>/<page>` on
+    the first scroll is the same snapshot of the same page, and the pass goes
+    on to load the rest of it."""
+    url = f"{site}/web/20260101000000if_/https://news.test/timetable.html"
+    report, markdown, text = _capture(tmp_path, url)
+    assert not [w for w in report["warnings"] if "changed its address" in w]
+    last = "The archived story ends with the timetable pinned to the office door."
+    assert last in markdown and last in text
+
+
+ARCHIVED = "https://archive.test/web/20260316183524{}/https://news.test/a?b=1"
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "same"),
+    [
+        # The replay drops its modifier, or adds one: the same snapshot.
+        (ARCHIVED.format("if_"), ARCHIVED.format(""), True),
+        (ARCHIVED.format(""), ARCHIVED.format("if_"), True),
+        *[
+            (ARCHIVED.format(m), ARCHIVED.format(""), True)
+            for m in ("id_", "im_", "js_", "cs_")
+        ],
+        (ARCHIVED.format("if_") + "#part-2", ARCHIVED.format(""), True),
+        # Swapped for another modifier: served as archived, not replayed.
+        (ARCHIVED.format("if_"), ARCHIVED.format("id_"), False),
+        # Not a replay modifier at all.
+        (ARCHIVED.format("xx_"), ARCHIVED.format(""), False),
+        # Another snapshot, another archived page, another archive.
+        (ARCHIVED.format("if_"), ARCHIVED.format("").replace("524/", "525/"), False),
+        (
+            ARCHIVED.format("if_"),
+            ARCHIVED.format("").replace("/a?b=1", "/b?b=1"),
+            False,
+        ),
+        (ARCHIVED.format("if_"), ARCHIVED.format("").replace("?b=1", "?b=2"), False),
+        (
+            ARCHIVED.format("if_"),
+            ARCHIVED.format("").replace("archive.test", "other.test"),
+            False,
+        ),
+        # A site's own addresses: the fragment alone may change.
+        ("https://news.test/a#top", "https://news.test/a#part-3", True),
+        ("https://news.test/a", "https://news.test/b", False),
+        ("https://news.test/web/2026if_/a", "https://news.test/web/2026/b", False),
+    ],
+)
+def test_an_archive_replay_modifier_does_not_change_the_page(
+    first: str, second: str, same: bool
+) -> None:
+    assert same_address(first, second) is same
+    assert same_address(second, first) is same
 
 
 @pytest.mark.browser

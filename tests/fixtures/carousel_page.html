@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>The canal museum's recent finds</title>
+<style>
+  body { font: 16px/1.6 Helvetica, Arial, sans-serif; max-width: 46rem; margin: 0 auto; padding: 1rem; }
+  /* A column that clips what overflows it, holding a carousel: a strip that
+     scrolls sideways and snaps, of slides each as wide as the strip, so one
+     shows at a time and a PDF prints the first (docs/09 P155-4). */
+  .column { overflow: clip; }
+  .finds { position: relative; }
+  .finds-strip { display: flex; overflow-x: scroll; overflow-y: hidden; scroll-snap-type: x mandatory; }
+  .finds-slide { width: 100%; flex-shrink: 0; scroll-snap-align: start; box-sizing: border-box; padding: 0 2rem; }
+  .finds button { position: absolute; top: 40%; border: 0; background: none; font-size: 1.5rem; }
+  .finds .prev { left: 0; } .finds .next { right: 0; }
+  /* A second carousel, in a banner of a fixed height that clips: laid out
+     one under another its slides would run past the banner's foot, where it
+     cuts them, so it is left as it is and named. */
+  .banner { height: 9rem; overflow: hidden; border: 1px solid #ccc; }
+  .banner-strip { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; }
+  .banner-slide { min-width: 100%; scroll-snap-align: start; padding: 0 1rem; box-sizing: border-box; }
+  /* A strip that snaps but whose two cards fit it at the printed width:
+     every card shows, so it is no carousel to lay out. */
+  .tours { display: flex; gap: 1rem; overflow-x: auto; scroll-snap-type: x proximity; }
+  .tours > div { flex: 0 0 auto; width: 12rem; scroll-snap-align: start; }
+</style></head>
+<!-- All text invented. -->
+<body>
+<main>
+  <div class="column">
+    <h1>The canal museum's recent finds</h1>
+    <p>The museum dredges a stretch of the old canal each autumn and writes up
+    what it finds, CAROUSELOPENSENTINEL, and the four latest reports are below.</p>
+    <div class="finds" data-role="carousel">
+      <button class="prev" aria-label="Previous">&lsaquo;</button>
+      <div class="finds-strip">
+        <div class="finds-slide">
+          <h3>A lock keeper's tally stick</h3>
+          <p>A hazel stick notched along both edges, FINDFIRSTSENTINEL, which the
+          keeper used to count the boats through the lock on market days, one
+          notch for a laden boat and a deeper one for an empty boat going back.</p>
+        </div>
+        <div class="finds-slide">
+          <h3>A horse brass in the silt</h3>
+          <p>A brass medallion from a towing horse's harness, FINDSECONDSENTINEL,
+          stamped with a wheatsheaf and worn smooth on one side where it rubbed
+          against the collar for what must have been twenty years of towing.</p>
+        </div>
+        <div class="finds-slide">
+          <h3>A bottle with a letter</h3>
+          <p>A green glass bottle stoppered with wax, FINDTHIRDSENTINEL, holding a
+          letter from a bargeman to his sister asking her to meet the boat at the
+          third bridge, which the conservators have not yet managed to unroll.</p>
+        </div>
+        <div class="finds-slide">
+          <h3>A wheel from a handcart</h3>
+          <p>An iron-rimmed wheel from a coal merchant's handcart, FINDFOURTHSENTINEL,
+          found upright in the mud as if the cart had simply rolled in one night
+          and the merchant had decided the rest of it was not worth fishing out.</p>
+        </div>
+      </div>
+      <button class="next" aria-label="Next">&rsaquo;</button>
+    </div>
+    <h2>Tours</h2>
+    <div class="tours" id="tours">
+      <div><p>The towpath walk, TOURSWALKSENTINEL, an hour.</p></div>
+      <div><p>The lock house, TOURSLOCKSENTINEL, half an hour.</p></div>
+    </div>
+    <h2>Opening hours</h2>
+    <div class="banner">
+      <div class="banner-strip">
+        <div class="banner-slide">
+          <p>The museum opens at ten on weekdays and at noon on Sundays,
+          BANNERFIRSTSENTINEL, and closes for the dredging fortnight each October.</p>
+        </div>
+        <div class="banner-slide">
+          <p>Guided walks along the towpath leave from the front door at two,
+          BANNERSECONDSENTINEL, and last about an hour in good weather and less in bad.</p>
+        </div>
+        <div class="banner-slide">
+          <p>School groups are welcome on Tuesday mornings by arrangement,
+          BANNERTHIRDSENTINEL, and are lent waders for the shallow end of the basin.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+</body></html>

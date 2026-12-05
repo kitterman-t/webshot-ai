@@ -586,7 +586,7 @@ def test_each_unread_frame_says_what_the_bundle_holds_of_it() -> None:
         ]
     ]
     warnings = unread_text_warnings(
-        {"unreadFrames": frames, "closedShadowHosts": []},
+        {"unreadFrames": frames, "copyErrors": [], "closedShadowHosts": []},
         [
             _asset("asset-001", "recognized"),
             _asset("asset-002", "recognized"),
@@ -643,14 +643,14 @@ def test_a_frame_is_dom_only_when_the_snapshot_read_its_document() -> None:
 def test_a_closed_root_check_that_did_not_run_says_so() -> None:
     """None is "could not look", which is not the same as "found none"."""
     ran = unread_text_warnings(
-        {"unreadFrames": [], "closedShadowHosts": []},
+        {"unreadFrames": [], "copyErrors": [], "closedShadowHosts": []},
         [],
         pictured=(),
         chrome_pictured=(),
     )
     assert ran == []
     failed = unread_text_warnings(
-        {"unreadFrames": [], "closedShadowHosts": None},
+        {"unreadFrames": [], "copyErrors": [], "closedShadowHosts": None},
         [],
         pictured=(),
         chrome_pictured=(),
@@ -658,7 +658,11 @@ def test_a_closed_root_check_that_did_not_run_says_so() -> None:
     assert len(failed) == 1
     assert failed[0].startswith("Closed shadow roots could not be checked")
     found = unread_text_warnings(
-        {"unreadFrames": [], "closedShadowHosts": ["div#a", "x-card >> div#b"]},
+        {
+            "unreadFrames": [],
+            "copyErrors": [],
+            "closedShadowHosts": ["div#a", "x-card >> div#b"],
+        },
         [],
         pictured=(),
         chrome_pictured=(),

@@ -235,6 +235,71 @@ def test_text_changed_in_place_is_a_change() -> None:
     )
 
 
+#: A search box's suggestion list, hidden at every width, that the page
+#: resizes through its inline style at each one and never puts back
+#: (docs/09 P157-3). `__NARROW__` is what the narrow width does to it.
+HIDDEN_LIST = """<!doctype html><p>Low water.</p>
+<table class="suggest" style="width: 323px; display: none;">
+<tr><td id="cell">first suggestion</td><td id="blank"></td></tr></table>
+<div hidden><span id="item" style="width: 10px">menu item</span></div><script>
+  document.getElementById('blank').append(document.createTextNode(''));
+  addEventListener('resize', () => {
+    if (innerWidth >= 1000) return;
+    const list = document.querySelector('.suggest');
+    const cell = document.getElementById('cell');
+    __NARROW__;
+  });
+</script>"""
+
+
+@pytest.mark.parametrize(
+    "narrow",
+    [
+        "list.setAttribute('style', 'width: 2px; display: none;')",
+        "cell.firstChild.data = 'second suggestion'",
+        # Hidden by an ancestor rather than by its own style.
+        "document.getElementById('item').setAttribute('style', 'width: 20px')",
+    ],
+)
+@pytest.mark.browser
+def test_what_a_box_less_element_says_of_itself_is_no_change(narrow: str) -> None:
+    trip = _on_page(HIDDEN_LIST.replace("__NARROW__", narrow), _trip)
+    assert (trip.unsettled, trip.unchecked, trip.waited_ms) == (None, None, 0)
+
+
+@pytest.mark.parametrize(
+    ("narrow", "named"),
+    [
+        # It gains a box: hidden before is not hidden after.
+        (
+            "list.setAttribute('style', 'width: 2px;')",
+            'table.suggest\'s style from "width: 323px; display: none;" to '
+            '"width: 2px;"',
+        ),
+        # A class, which a style sheet can read to draw a sibling.
+        ("list.className = 'suggest open'", "table.suggest.open's class"),
+        # An empty element filled, which `:empty` can see.
+        (
+            "document.getElementById('blank').firstChild.data = 'filled'",
+            'text in td#blank from "" to "filled"',
+        ),
+        # Shown before, hidden after.
+        (
+            "document.querySelector('p').setAttribute('style', 'display: none')",
+            'p\'s style from none to "display: none"',
+        ),
+    ],
+)
+@pytest.mark.browser
+def test_a_box_less_element_that_can_still_draw_is_a_change(
+    narrow: str, named: str
+) -> None:
+    trip = _on_page(HIDDEN_LIST.replace("__NARROW__", narrow), _trip)
+    assert trip.unsettled is not None and trip.unsettled.startswith(named), (
+        trip.unsettled
+    )
+
+
 @pytest.mark.browser
 def test_a_byline_replaced_by_one_of_another_class_is_a_change() -> None:
     """Looking the same is the replacement's tags, classes, styles and text,

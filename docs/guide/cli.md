@@ -41,7 +41,7 @@ Settings can also come from a TOML file and from the environment, in the order
 | `-s`, `--selector` | `SELECTOR` |  | CSS selector for the content to keep |
 | `--auto-selector` | — | off | automatically isolate the most substantial semantic content region |
 | `--mode` | `clean` \| `faithful` | `clean` | clean removes common page chrome; faithful preserves the page structure |
-| `--collapsed` | `open` \| `closed` |  | open the closed <details>, accordion, collapse and read-more regions of the page's content before printing (open), or print them as the page showed them (closed); default: open in clean mode, closed in faithful mode |
+| `--collapsed` | `open` \| `closed` |  | open the closed <details>, accordion, tab, collapse and read-more regions of the page's content before printing (open), or print them as the page showed them (closed); default: open in clean mode, closed in faithful mode |
 | `--exclude` | `SELECTOR` |  | CSS selector to omit (repeatable) |
 | `--wait-for` | `SELECTOR` |  | wait for an element before capture |
 | `--delay` | `DELAY` | `1.0` | seconds to wait after initial load |
@@ -63,7 +63,7 @@ Settings can also come from a TOML file and from the environment, in the order
 | `--auth-profile` | `AUTH_PROFILE` |  | private persistent browser profile for protected sites; keeps sign-in local without exporting cookies to JSON |
 | `--interactive-auth` | — | off | open a headed browser and pause while you complete sign-in/MFA; requires --auth-profile |
 | `--protected-viewer` | — | off | capture every page exposed by an authenticated SharePoint PDF viewer, then build a searchable image-backed PDF and page-level AI bundle |
-| `--css` | `CSS` |  | additional UTF-8 CSS file, applied after every stylesheet of the page's own; it cannot use @import |
+| `--css` | `CSS` |  | additional UTF-8 CSS file, applied after every stylesheet of the page's own; it cannot use @import, and an !important rule the page puts in a cascade layer (@layer) beats it unless yours is in the same layer and at least as specific |
 | `--user-agent` | `USER_AGENT` |  | override Chromium's native user-agent |
 | `--allow-http-errors` | — | off | capture the page even when the server answers with an HTTP error status (400 or above); without it such an answer fails the run with exit 3, or exit 4 for 401 and 403 |
 | `--require-content` | — | off | fail with exit 5, publishing nothing, when the capture holds no image, no video and fewer than 50 characters of text, instead of warning about it; needs the AI bundle, whose counts it reads |

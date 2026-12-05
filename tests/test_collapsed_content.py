@@ -162,6 +162,17 @@ def test_a_region_is_in_the_bundle_only_when_all_its_samples_are() -> None:
     assert "in neither the PDF nor the bundle" in message
 
 
+def test_a_region_with_no_words_to_look_for_is_not_said_to_be_in_neither() -> None:
+    """A region whose count read text a reader never sees has no words to
+    sample; it was not looked for in the bundle, and is said only to be
+    missing from the PDF (review of #429)."""
+    unsampled = CollapsedRegion("folded", "button#a", "A", "div.panels", 240, ())
+    message = collapsed_content_warning(Collapsed((unsampled,)), bundle_text=BUNDLE)
+    assert message is not None
+    assert "in neither" not in message and "in the bundle" not in message
+    assert 'button#a ("A") opens div.panels, 240 characters, not in the PDF.' in message
+
+
 def test_many_regions_name_five_and_count_the_rest() -> None:
     message = collapsed_content_warning(Collapsed((HIDDEN,) * 7), bundle_text=BUNDLE)
     assert message is not None
@@ -440,3 +451,115 @@ def test_an_accordion_closed_by_a_wrapper_is_opened(tmp_path: Path) -> None:
     assert not [w for w in warnings if "closed control" in w]
     for opened in ("AEMENDNOTESENTINEL", "AEMCREDITSENTINEL"):
         assert opened in markdown and opened in text, opened
+
+
+ARK = Path(__file__).parent / "fixtures" / "ark_accordion_page.html"
+
+
+@pytest.mark.browser
+def test_an_ark_accordion_whose_ids_hold_spaces_is_named_when_closed(
+    tmp_path: Path,
+) -> None:
+    """Zag builds an accordion panel's id from the item's value, so the id
+    holds a space, and `aria-controls` split on whitespace named two ids that
+    do not exist: four panels of an article were in neither deliverable, and
+    nothing said so (docs/09 P155-1). The first item is found by its whole
+    `aria-controls`, the second, whose trigger has no ARIA, by its parts."""
+    warnings, markdown, text = _capture(tmp_path, ARK, "--collapsed", "closed")
+    [folded] = [w for w in warnings if "closed control" in w]
+    assert folded.startswith("The page keeps text behind 2 closed controls")
+    assert (
+        '("First council") opens div#accordion\\:r1\\:content\\:First\\ council, '
+    ) in folded
+    assert (
+        '("Second council") opens div#accordion\\:r1\\:content\\:Second\\ council, '
+    ) in folded
+    assert folded.count("in neither the PDF nor the bundle") == 2
+    for closed in ("ARKFIRSTSENTINEL", "ARKSECONDSENTINEL"):
+        assert closed not in markdown and closed not in text, closed
+    assert "ARKOPENSENTINEL" in text
+
+
+@pytest.mark.browser
+def test_an_ark_accordion_is_opened_past_a_layered_reset(tmp_path: Path) -> None:
+    """The page's reset hides `[hidden]` with an `!important` rule inside a
+    cascade layer; opening takes the attribute away, which that rule then no
+    longer matches (docs/09 P155-1)."""
+    warnings, markdown, text = _capture(tmp_path, ARK)
+    assert not [w for w in warnings if "closed control" in w]
+    for opened in ("ARKFIRSTSENTINEL", "ARKSECONDSENTINEL"):
+        assert opened in markdown and opened in text, opened
+
+
+@pytest.mark.browser
+def test_a_layered_important_rule_beats_an_unlayered_css_rule(tmp_path: Path) -> None:
+    """What `--css`'s help says: a page's `!important` rule in a cascade layer
+    beats an unlayered `!important` one, and loses to one in the same layer
+    that is at least as specific (docs/09 P155-1)."""
+    fixtures = Path(__file__).parent / "fixtures"
+    unlayered = fixtures / "ark_accordion_unlayered.css"
+    layered = fixtures / "ark_accordion_layered.css"
+    _, _, text = _capture(
+        tmp_path, ARK, "--collapsed", "closed", "--css", str(unlayered)
+    )
+    assert "ARKFIRSTSENTINEL" not in text
+    _, _, text = _capture(tmp_path, ARK, "--collapsed", "closed", "--css", str(layered))
+    assert "ARKFIRSTSENTINEL" in text and "ARKSECONDSENTINEL" in text
+
+
+TABS = Path(__file__).parent / "fixtures" / "folded_tabs_page.html"
+
+
+@pytest.mark.browser
+def test_folded_tab_panels_after_a_strip_of_buttons_are_named(tmp_path: Path) -> None:
+    """A strip of buttons with no ARIA above panels the page folds, each with
+    no height, its overflow clipped and no opacity: laid out, so they have a
+    box, and their text was in the bundle and not the PDF with nothing said
+    (docs/09 P155-2). The wrapper holding them has neither id nor class, so it
+    is named with what holds it."""
+    warnings, markdown, text = _capture(tmp_path, TABS, "--collapsed", "closed")
+    [folded] = [w for w in warnings if "closed control" in w]
+    assert folded.startswith(
+        "The page keeps text behind 1 closed control, so the PDF does not show it: "
+        'button#tab-weather ("The weather") opens div.tab-boxes > div, '
+    )
+    assert "characters, in the bundle but not in the PDF." in folded
+    for closed in ("TABWEATHERSENTINEL", "TABSHIPSSENTINEL", "TABOILSENTINEL"):
+        assert closed in markdown and closed not in text, closed
+    # Folded the same way after a heading, with no strip of buttons before
+    # it: no control is named for it.
+    assert "keeper-note" not in folded
+    assert "TABOPENSENTINEL" in text
+
+
+@pytest.mark.browser
+def test_folded_tab_panels_are_opened(tmp_path: Path) -> None:
+    """Clean mode gives each folded panel its height and opacity back, and
+    not the box no strip of buttons opens (docs/09 P155-2). The panels fade
+    in over 300 ms; opening takes the transition away, so they are open, and
+    counted so, when they are checked."""
+    warnings, markdown, text = _capture(tmp_path, TABS)
+    assert not [w for w in warnings if "closed control" in w]
+    for opened in ("TABWEATHERSENTINEL", "TABSHIPSSENTINEL", "TABOILSENTINEL"):
+        assert opened in markdown and opened in text, opened
+    assert "KEEPERNOTESENTINEL" not in text
+
+
+@pytest.mark.browser
+def test_folded_panels_are_counted_as_opened(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A panel that fades in was still at opacity 0 when opening counted
+    what it had opened, which said none (docs/09 P155-2)."""
+    from webshot import pipeline
+    from webshot.capture.collapsed import Opened, open_collapsed
+
+    seen: list[Opened] = []
+
+    async def counted(page: Any) -> Opened:
+        seen.append(await open_collapsed(page))
+        return seen[-1]
+
+    monkeypatch.setattr(pipeline, "open_collapsed", counted)
+    _capture(tmp_path, TABS)
+    assert seen == [Opened(opened=1)]

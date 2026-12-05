@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rebuilding the north landing, week by week - VideoSite</title>
+<!-- docs/09 P150-1. A watch page whose structured data comes in the two
+     blocks the site now ships on some pages. The first is a VideoObject
+     with the video's `uploadDate` and the top comment nested under
+     `comment`: a schema.org Comment, with `@type` written as a full URL, a
+     `dateCreated` weeks after the upload and an `author` of its own. It
+     names no author for the video. The second is the VideoObject with the
+     description and the channel as its `author`. The page declares no other
+     date. Its footer said "Published 2023-04-02 by @tidewatcher-4821;
+     Quayside Ferry Company.": the comment's date, and the commenter joined
+     to the channel. Served from a route in the test, under the site's own
+     address, so no request leaves the machine. All of the text, the names
+     and the handle are invented. -->
+<script type="application/ld+json">
+{"@context": "https://schema.org", "@type": "VideoObject",
+ "@id": "https://www.youtube.com/watch?v=qrstuvwxyz0",
+ "name": "Rebuilding the north landing, week by week",
+ "thumbnailUrl": "https://i.ytimg.com/vi/qrstuvwxyz0/maxresdefault.jpg",
+ "uploadDate": "2023-03-14T09:30:00-07:00",
+ "comment": [{"@type": "https://schema.org/Comment",
+   "dateCreated": "2023-04-02T18:05:41-07:00",
+   "text": "The time-lapse of the pilings going in is the best part.",
+   "author": {"@type": "https://schema.org/Person", "name": "@tidewatcher-4821",
+     "url": "https://www.youtube.com/@tidewatcher-4821",
+     "alternateName": "Tide Watcher"},
+   "upvoteCount": 212}]}
+</script>
+<script type="application/ld+json">
+{"@context": "https://schema.org", "@type": "VideoObject",
+ "description": "The ferry company films the north landing's rebuild.",
+ "duration": "PT754S",
+ "embedUrl": "https://www.youtube.com/embed/qrstuvwxyz0",
+ "name": "Rebuilding the north landing, week by week",
+ "thumbnailUrl": ["https://i.ytimg.com/vi/qrstuvwxyz0/maxresdefault.jpg"],
+ "uploadDate": "2023-03-14T09:30:00-07:00",
+ "@id": "https://www.youtube.com/watch?v=qrstuvwxyz0",
+ "interactionStatistic": [
+   {"@type": "InteractionCounter",
+    "interactionType": "https://schema.org/WatchAction",
+    "userInteractionCount": "4821"}],
+ "genre": "Travel & Events",
+ "author": "Quayside Ferry Company"}
+</script>
+<style>
+  body { margin: 0; font: 14px/1.5 Arial, sans-serif; }
+  ytd-masthead { display: block; position: fixed; top: 0; left: 0; right: 0;
+    height: 56px; background: #fff; z-index: 2000; font-size: 16px; }
+  #page-manager { display: block; margin-top: 64px; padding: 0 16px; }
+  ytd-watch-flexy { display: flex; gap: 24px; }
+  #primary { flex: 1; min-width: 0; }
+  #player, ytd-player { display: block; }
+  ytd-player { height: 320px; background: #000; }
+  #secondary { display: block; width: 300px; }
+  ytd-comments { display: block; }
+</style>
+</head>
+<body>
+<ytd-masthead><a id="skip-navigation" href="#content">Skip navigation</a>
+  <a href="#sign-in">Sign in</a></ytd-masthead>
+<div id="page-manager"><ytd-watch-flexy>
+  <div id="primary">
+    <div id="player"><ytd-player><div class="poster">Player</div></ytd-player></div>
+    <h1>Rebuilding the north landing, week by week</h1>
+    <div id="owner">Quayside Ferry Company</div>
+    <div id="info">4,821 views 1y ago</div>
+    <div id="description">The ferry company films the north landing's rebuild,
+      from the first pilings to the new ramp, one week at a time.</div>
+    <ytd-comments><div class="comment">@tidewatcher-4821: The time-lapse of
+      the pilings going in is the best part.</div></ytd-comments>
+  </div>
+  <div id="secondary">
+    <h3>Another video about the harbor ferry's timetable</h3>
+  </div>
+</ytd-watch-flexy></div>
+</body>
+</html>

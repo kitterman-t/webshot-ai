@@ -29,11 +29,16 @@ is, and the stage says so in a warning (`unsettled_message`): the PDF and the
 bundle then show the page as the narrow window left it.
 
 Not waited for: changes the page makes later than a frame after the window is
-put back; a style it sets through the CSSOM rather than the document; and
-anything in the head or in a script or style element, which draws nothing of
-itself (a framework that styles its narrow layout adds a style element for it
-and keeps it). The covered-text check's comparison of the two prints still
-catches a render that the page changed under (P97-4).
+put back; a style it sets through the CSSOM rather than the document; anything
+in the head or in a script or style element, which draws nothing of itself (a
+framework that styles its narrow layout adds a style element for it and keeps
+it); and the inline style or the text of an HTML element that had no box when
+the window was narrowed and has none once it is put back, such as a search
+box's hidden suggestion list resized for each width (docs/09 P157-3). That
+element's other attributes, and what it holds, still count: a style sheet can
+read them to draw a sibling or an ancestor. One that does so from its inline
+style is the case this does not see. The covered-text check's comparison of the
+two prints still catches a render that the page changed under (P97-4).
 """
 
 from __future__ import annotations
@@ -145,8 +150,23 @@ WATCH_SCRIPT = r"""() => {
     state.observer = new MutationObserver(state.take);
     const options = {subtree: true, childList: true, attributes: true, attributeOldValue: true,
                      characterData: true, characterDataOldValue: true};
+    // What has no box as the trip begins: an element neither laid out nor
+    // drawn, and so nothing inside it either, which is left unvisited. A
+    // `display: contents` element has no box of its own, and its children do.
+    state.unboxed = new WeakSet();
+    state.boxless = element => element.getClientRects().length === 0
+        && getComputedStyle(element).display !== 'contents';
+    const survey = root => {
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, {acceptNode: element => {
+            if (!state.boxless(element)) return NodeFilter.FILTER_SKIP;
+            state.unboxed.add(element);
+            return NodeFilter.FILTER_REJECT;
+        }});
+        while (walker.nextNode()) {}
+    };
     const watch = root => {
         state.observer.observe(root, options);
+        survey(root);
         for (const element of root.querySelectorAll('*')) if (element.shadowRoot) watch(element.shadowRoot);
     };
     watch(document);
@@ -231,6 +251,18 @@ BACK_SCRIPT = r"""async ({wait, step}) => {
         return node.localName + id + classes;
     };
     for (const entry of state.removed) entry.looks = looks(entry.node);
+    // An HTML element that had no box when the window was narrowed and has
+    // none now: what its own inline style or text says draws nothing either
+    // way (P157-3). Asked of the element now, so one that gained a box is a
+    // change. Its other attributes and its children still count, because a
+    // style sheet can read those to draw something else: a sibling (`~`,
+    // `:nth-child`), an ancestor (`:has()`), the element emptied (`:empty`).
+    const up = node => node.parentNode instanceof ShadowRoot ? node.parentNode.host : node.parentNode;
+    const unseen = node => {
+        if (!(node instanceof HTMLElement) || !state.boxless(node)) return false;
+        for (let at = node; at; at = up(at)) if (state.unboxed.has(at)) return true;
+        return false;
+    };
     const check = () => {
         const used = new Set();
         const standing = [...state.added, ...state.later].filter(node => node.isConnected);
@@ -252,13 +284,18 @@ BACK_SCRIPT = r"""async ({wait, step}) => {
             if (!element.isConnected || inert(element)) continue;
             for (const [name, was] of originals) {
                 const now = element.getAttribute(name);
-                if (now !== was) return `${describe(element)}'s ${name} from ${short(was)} to ${short(now)}`;
+                if (now === was || (name === 'style' && unseen(element))) continue;
+                return `${describe(element)}'s ${name} from ${short(was)} to ${short(now)}`;
             }
         }
         for (const [text, was] of state.texts) {
-            if (text.isConnected && !inert(text) && text.data !== was) {
-                return `${describe(text)} from ${short(was)} to ${short(text.data)}`;
+            if (!text.isConnected || inert(text) || text.data === was) continue;
+            // Text both ways, so `:empty` reads the same; and not an option's,
+            // which its select draws wherever the option itself is.
+            if (was && text.data && unseen(text.parentNode) && !text.parentNode.closest('select, datalist')) {
+                continue;
             }
+            return `${describe(text)} from ${short(was)} to ${short(text.data)}`;
         }
         return null;
     };

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Quayside Ferry Company - channel card</title>
+<style>
+  /* docs/09 P150-4. A video page's channel card: the channel's avatar,
+     36 by 36 px, beside its name, and below it a video's thumbnail, 150 by
+     85 px. The avatar holds the channel's initials. An engine read a
+     channel's avatar as a stray token and the channel's name, at a
+     confidence above the layer's floor, so the name the card prints beside
+     it went into the text layer a second time. All of the text is
+     invented. */
+  body { font: 16px/1.5 Arial, sans-serif; color: #1d2738; margin: 0 1rem; }
+  .card { display: flex; gap: 12px; align-items: center; }
+</style>
+</head>
+<body>
+<p>The ferry company's channel posts a video for each week of the rebuild.</p>
+<div class="card"><img alt="" width="36" height="36" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='36'%3E%3Ccircle cx='18' cy='18' r='18' fill='%23b22'/%3E%3Ctext x='6' y='23' font-size='13' fill='white' font-family='Arial'%3EQFC%3C/text%3E%3C/svg%3E">
+<span>Quayside Ferry Company</span></div>
+<p><img alt="" width="150" height="85" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='150' height='85'%3E%3Crect width='150' height='85' fill='%23789'/%3E%3Crect x='20' y='30' width='110' height='30' fill='%23345'/%3E%3C/svg%3E"></p>
+<p>Each week's video opens with the tide table for the crossings.</p>
+</body>
+</html>

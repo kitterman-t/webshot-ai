@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Tolls of the river ferry</title>
+<style>
+  /* A site built on Chakra v3, whose accordion is Ark UI's, run by Zag's
+     state machine: Zag builds each part's id from the item's value, so an
+     id can hold a space, and closes an item's content with the `hidden`
+     attribute. Chakra's reset hides `[hidden]` with an `!important` rule
+     inside a cascade layer, which beats an unlayered `!important` rule
+     (docs/09 P155-1). */
+  @layer reset, base, recipes;
+  @layer reset {
+    [hidden]:where(:not([hidden='until-found'])) { display: none !important; }
+  }
+  @layer recipes {
+    [data-scope="accordion"][data-part="item-content"] { padding: 0 1rem; }
+  }
+  body { font: 16px/1.6 Helvetica, Arial, sans-serif; max-width: 46rem; margin: 0 auto; padding: 1rem; }
+</style></head>
+<!-- All text invented. -->
+<body>
+<main>
+  <article>
+    <h1>Tolls of the river ferry</h1>
+    <p>The ferry crossed the river forty times a day in summer, and ARKOPENSENTINEL
+    opens the part of the page that is always shown.</p>
+    <p>Each crossing paid a toll, and the tolls changed with each council, so
+    the three councils below are read one at a time.</p>
+    <div data-scope="accordion" data-part="root" id="accordion:r1:" data-orientation="vertical">
+      <div data-scope="accordion" data-part="item" id="accordion:r1:item:First council" data-state="closed">
+        <h3>
+          <button data-scope="accordion" data-part="item-trigger" type="button"
+            id="accordion:r1:trigger:First council"
+            aria-controls="accordion:r1:content:First council"
+            aria-expanded="false" data-state="closed">First council</button>
+        </h3>
+        <div data-scope="accordion" data-part="item-content"
+          id="accordion:r1:content:First council" role="region"
+          aria-labelledby="accordion:r1:trigger:First council"
+          data-state="closed" hidden>
+          <p>The first council set the toll at two coins for a cart and one for a
+          walker, ARKFIRSTSENTINEL, and kept it there for eleven summers, until
+          the spring flood carried the landing stage half a mile downstream and
+          the ferryman asked for a third coin to row the extra distance.</p>
+        </div>
+      </div>
+      <div data-scope="accordion" data-part="item" id="accordion:r1:item:Second council" data-state="closed">
+        <h3>
+          <!-- This trigger lost its ARIA in a template change: the parts are
+               what the library binds to, and what finds the content here. -->
+          <button data-scope="accordion" data-part="item-trigger" type="button"
+            id="accordion:r1:trigger:Second council"
+            data-state="closed">Second council</button>
+        </h3>
+        <div data-scope="accordion" data-part="item-content"
+          id="accordion:r1:content:Second council" role="region"
+          data-state="closed" hidden>
+          <p>The second council halved the toll for walkers on market days,
+          ARKSECONDSENTINEL, and the ferryman answered by rowing slower on market
+          days, so the crossing took as long as the walk round by the bridge and
+          most walkers went by the bridge and paid nothing at all.</p>
+        </div>
+      </div>
+    </div>
+  </article>
+</main>
+</body></html>

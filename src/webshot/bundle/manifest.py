@@ -794,15 +794,18 @@ class DiscoveredMetadata(_Contract):
     `name` or `headline` of a schema.org Article or WebPage at the top of a
     JSON-LD block, `citation_title`, `DC.title`, or else its whole `<title>`,
     as written; never a heading's text or a part of the `<title>` (docs/09
-    P93). `date` is a date `<meta>`, a schema.org date in JSON-LD or
-    microdata, or a `<time>`, as `YYYY-MM-DD`; never a date found in the
-    text, the URL or a heading (docs/09 P3-3, P82), nor a `<time>` inside a
-    link to another page, a related article's card (P124-4). `author` is the
-    names one kind of declaration gives — a schema.org `author` in JSON-LD or
+    P93). `date` is a date `<meta>`, a schema.org date (`datePublished`,
+    `dateCreated`, `uploadDate` or `dateModified`) in JSON-LD or microdata,
+    or a `<time>`, as `YYYY-MM-DD`; never a date found in the text, the URL
+    or a heading (docs/09 P3-3, P82), nor a `<time>` inside a link to
+    another page, a related article's card (P124-4). `author` is the names
+    one kind of declaration gives — a schema.org `author` in JSON-LD or
     microdata, `<meta name="author">`, `citation_author`, `article:author`
     or `DC.creator` — as the page writes them, joined with "; ", unless the
     page prints a byline naming other people, when it is the byline's names
-    (docs/09 P124-3). `sitename` is
+    (docs/09 P124-3). Neither is ever a comment's, an answer's or a review's,
+    the date or the author of what the page's structured data nests under
+    `comment` or `review` (P150-1). `sitename` is
     `og:site_name`, a JSON-LD `WebSite` or `publisher` name, or
     `application-name`; never a part of the `<title>` or the URL's host
     (docs/09 P88).

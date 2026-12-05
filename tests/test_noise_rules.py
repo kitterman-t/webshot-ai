@@ -62,7 +62,7 @@ def _page(body: str) -> str:
 
 
 async def _hide(
-    body: str, selector: str | None = None
+    body: str, selector: str | None = None, authors: tuple[str, ...] = ()
 ) -> tuple[NoiseRemoval, list[str]]:
     from playwright.async_api import async_playwright
 
@@ -73,7 +73,9 @@ async def _hide(
             await page.set_content(_page(body))
             if selector:
                 await isolate_content(page, selector)
-            removal = await hide_noise(page, NOISE_SELECTORS, NOISE_CLASS_WORDS)
+            removal = await hide_noise(
+                page, NOISE_SELECTORS, NOISE_CLASS_WORDS, authors
+            )
             hidden: list[str] = await page.evaluate(
                 """() => [...document.querySelectorAll('[data-webshot-hidden-by="noise"]')]
                     .map(element => element.id || element.getAttribute('class') || element.localName)"""
@@ -83,8 +85,10 @@ async def _hide(
             await browser.close()
 
 
-def hide(body: str, selector: str | None = None) -> tuple[NoiseRemoval, list[str]]:
-    return asyncio.run(_hide(body, selector))
+def hide(
+    body: str, selector: str | None = None, authors: tuple[str, ...] = ()
+) -> tuple[NoiseRemoval, list[str]]:
+    return asyncio.run(_hide(body, selector, authors))
 
 
 @pytest.mark.browser
@@ -401,3 +405,151 @@ def test_a_page_served_without_its_declared_article_says_so(tmp_path: Path) -> N
     # Under the caller's own --selector the region is what was asked for.
     chosen = _report(tmp_path, source, "--selector", ".popup-box")
     assert not [w for w in chosen["warnings"] if "The page declares an article" in w]
+
+
+MASTHEAD = FIXTURES / "noise_masthead_title_page.html"
+
+MASTHEAD_BODY = (
+    '<nav class="masthead" id="masthead"><a href="/"><h1>Harbor Almanac</h1></a>'
+    '<nav id="menu"><a href="/en">EN</a> <a href="/about">About</a></nav>'
+    "<h2>Mara Quill, Odo Brand</h2></nav>"
+    f'<section id="story">{PARAGRAPHS}</section>'
+)
+
+
+@pytest.mark.browser
+def test_a_masthead_holding_the_only_h1_is_kept_and_its_menu_removed() -> None:
+    """A masthead `<nav>` held the page's only `<h1>` and its authors, and
+    clean mode hid it (docs/09 P156-1). The menu inside it is still chrome."""
+    removal, hidden = hide(MASTHEAD_BODY)
+    assert hidden == ["menu"]
+    [kept] = removal.kept
+    assert (kept.name, kept.rule, kept.why) == ("nav#masthead", "nav", "title")
+    message = kept_noise_message(removal)
+    assert message is not None
+    assert "because each is the page's content, its title or its byline" in message
+    assert (
+        "nav#masthead (matched by nav: it holds the page's title, its first "
+        "visible <h1>, and no other <h1> would print)"
+    ) in message
+
+
+@pytest.mark.browser
+def test_a_site_header_h1_is_removed_where_the_articles_own_prints() -> None:
+    """P132-1's site header: its `<h1>` is the site's name, and the article's
+    own `<h1>` prints beside it, so the page keeps a title without it."""
+    removal, hidden = hide(
+        '<header id="site"><h1>THE LANTERN REVIEW</h1></header>'
+        f"<article><h1>Harbor ledgers</h1>{PARAGRAPHS}</article>"
+    )
+    assert hidden == ["site"]
+    assert removal.kept == ()
+
+
+@pytest.mark.browser
+def test_the_first_h1_is_kept_when_every_h1_is_in_chrome() -> None:
+    """Two `<h1>`s, each in a box a rule matches: the first visible one is the
+    page's title (`title_heading`), and the second goes with its box."""
+    removal, hidden = hide(
+        '<nav id="first"><h1>Harbor Almanac</h1></nav>'
+        '<div class="sidebar" id="second"><h1>More almanacs</h1><p>Short.</p></div>'
+        f"<section>{PARAGRAPHS}</section>"
+    )
+    assert hidden == ["second"]
+    assert [(box.name, box.why) for box in removal.kept] == [("nav#first", "title")]
+
+
+@pytest.mark.browser
+def test_a_hidden_h1_does_not_count_as_the_title() -> None:
+    """A heading a reader cannot see is not the page's title: the masthead
+    around an invisible one is removed as before."""
+    _, hidden = hide(
+        '<nav id="masthead"><h1 style="display:none">Harbor Almanac</h1>'
+        "<a href='/'>Home</a></nav>"
+        f"<section>{PARAGRAPHS}</section>"
+    )
+    assert hidden == ["masthead"]
+
+
+BYLINE_PAGE = (
+    '<header id="site"><a href="/">Harbor Lane News</a></header>'
+    "<main><h1>The ferry and the fog</h1>"
+    '<nav id="byline">By <a href="/mara">Mara Quill</a> and Odo Brand</nav>'
+    f"{PARAGRAPHS}"
+    '<nav id="footer-links"><a href="/mara">Mara Quill</a> <a href="/odo">Odo Brand</a>'
+    " <a href='/'>Harbor Lane News</a></nav></main>"
+)
+
+
+@pytest.mark.browser
+def test_a_byline_in_a_nav_between_the_title_and_the_text_is_kept() -> None:
+    """The authors the page declares, set in a `<nav>` under its title, would
+    print nowhere else; the same names in a links bar after the text do not
+    make that bar a byline, and the site header before the title holding the
+    publisher's name is removed although the page declares it too."""
+    removal, hidden = hide(
+        BYLINE_PAGE, authors=("Mara Quill", "Odo Brand", "Harbor Lane News")
+    )
+    assert sorted(hidden) == ["footer-links", "site"]
+    assert [(box.name, box.why) for box in removal.kept] == [("nav#byline", "byline")]
+    removal, hidden = hide(BYLINE_PAGE, authors=("Mara Quill", "Odo Brand"))
+    assert sorted(hidden) == ["footer-links", "site"]
+    message = kept_noise_message(removal)
+    assert (
+        message is not None
+        and (
+            "nav#byline (matched by nav: it holds an author the page declares, "
+            "between its title and its text, whom the print would show nowhere "
+            "else)"
+        )
+        in message
+    )
+
+
+@pytest.mark.browser
+def test_a_byline_the_text_prints_anyway_leaves_the_nav_removed() -> None:
+    """Nothing would be lost: the article names its author itself."""
+    removal, hidden = hide(
+        "<main><h1>The ferry and the fog</h1>"
+        '<nav id="byline">By Mara Quill</nav>'
+        f"<p>Mara Quill wrote these notes.</p>{PARAGRAPHS}</main>",
+        authors=("Mara Quill",),
+    )
+    assert hidden == ["byline"]
+    assert removal.kept == ()
+
+
+@pytest.mark.browser
+def test_names_in_a_sidebar_or_a_comment_feed_are_not_a_byline() -> None:
+    """Only the header and navigation rules can hold a byline: a sidebar's
+    biography and an author's reply below the article name the author too."""
+    _, hidden = hide(
+        "<main><h1>The ferry and the fog</h1>"
+        '<div class="sidebar" id="bio">About Mara Quill</div>'
+        f'{PARAGRAPHS}<div class="comments" id="replies">Mara Quill replied.</div></main>',
+        authors=("Mara Quill",),
+    )
+    assert sorted(hidden) == ["bio", "replies"]
+
+
+@pytest.mark.browser
+def test_the_masthead_page_prints_its_title_authors_and_date(tmp_path: Path) -> None:
+    """The fixture, end to end: the title, the authors and the date print and
+    reach content.md, the menu does not, and the title is the bundle's first
+    heading."""
+    report = _report(tmp_path, MASTHEAD)
+    pdf = tmp_path / "capture.pdf"
+    text = "\n".join(page.extract_text() or "" for page in PdfReader(str(pdf)).pages)
+    markdown = (tmp_path / "capture.ai" / "content.md").read_text("utf-8")
+    for kept in (
+        "Harbor Almanac 2031",
+        "Mara Quill, Odo Brand, Ines Varga",
+        "MASTHEADDATESENTINEL",
+        "MASTHEADSTORYSENTINEL",
+    ):
+        assert kept in text.replace("\xa0", " "), kept
+        assert kept in markdown.replace("\xa0", " "), kept
+    assert "MASTHEADMENUSENTINEL" not in text
+    assert "MASTHEADMENUSENTINEL" not in markdown
+    assert markdown.lstrip().startswith("# [Harbor Almanac 2031]"), markdown[:80]
+    assert not [w for w in report["warnings"] if "main heading" in w]

@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import html
 import json
+import logging
 import re
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import replace
@@ -36,6 +37,8 @@ from playwright.async_api import Page
 
 from ..sanitize import Policy, sanitize, widen_default_tags, with_nh3_defaults
 from .session import devtools
+
+LOGGER = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from .visuals import VisualAsset
@@ -193,12 +196,29 @@ VISIBLE_JS = """element => {
 #: recursively. Shared by the snapshot, the visuals harvest and `HEADING_JS`,
 #: so what is photographed, what is read, and the heading it sits under come
 #: from the same trees (docs/09 P16-6, P16-9, P16-12).
+#:
+#: A frame the page cannot script reads as null; it does not throw. A frame
+#: whose read throws is one a page script stands in front of: an archive's
+#: replay script that had wrapped `contentWindow` twice recursed until the
+#: stack ran out on every read (docs/09 P157-1). It is unreadable all the
+#: same, and `frameFailure(element)` says what the read raised, so the warning
+#: can say why rather than call the frame cross-origin.
 FLAT_TREE_JS = """(() => {
     const isFrame = node => (node.localName === 'iframe' || node.localName === 'frame')
         && node.namespaceURI === 'http://www.w3.org/1999/xhtml';
-    const frameBody = element => {
-        try { return element.contentDocument?.body ?? null; } catch { return null; }
+    const failures = new WeakMap();
+    const said = error => {
+        try { return String(error).slice(0, 200); } catch { return 'an error that could not be read'; }
     };
+    const frameDocument = element => {
+        try { return element.contentDocument ?? null; }
+        catch (error) { failures.set(element, said(error)); return null; }
+    };
+    const frameBody = element => {
+        try { return frameDocument(element)?.body ?? null; }
+        catch (error) { failures.set(element, said(error)); return null; }
+    };
+    const frameFailure = element => failures.get(element) ?? null;
     const children = (node, body) => {
         if (node.shadowRoot) return node.shadowRoot.childNodes;
         if (body) return body.childNodes;
@@ -214,14 +234,13 @@ FLAT_TREE_JS = """(() => {
             for (const element of found[index].querySelectorAll('*')) {
                 if (element.shadowRoot) found.push(element.shadowRoot);
                 if (!isFrame(element)) continue;
-                let inner = null;
-                try { inner = element.contentDocument; } catch {}
+                const inner = frameDocument(element);
                 if (inner) found.push(inner);
             }
         }
         return found;
     };
-    return {isFrame, frameBody, children, trees};
+    return {isFrame, frameBody, frameFailure, children, trees};
 })()"""
 
 #: The markers the visuals harvest assigns, and removes wherever a page wrote
@@ -805,6 +824,31 @@ async def extract_semantic_content(
             // Each copied text node's live original, where the touches pass
             // below measures the glyphs.
             const liveText = new WeakMap();
+            // The copy is put together with the DOM's own insertion method,
+            // which a page script can replace for every document, the inert
+            // one included. An archive's replay script does: it reads the
+            // window of each <iframe> inserted anywhere, and where it had
+            // wrapped that getter twice the read recursed until the stack ran
+            // out, and the whole capture exited 5 (docs/09 P157-1). Its hook
+            // runs once the node is in, so the copy carries on whole; a hook
+            // that throws first leaves the node out, and the warning says
+            // which. The browser's own method throws nothing here: each copy
+            // is a new text node or element going into an element.
+            const copyErrors = [];
+            const place = (parent, childCopy, live) => {
+                try {
+                    parent.appendChild(childCopy);
+                    return true;
+                } catch (error) {
+                    const placed = childCopy.parentNode === parent;
+                    const where = live.nodeType === Node.ELEMENT_NODE
+                        ? live : (live.parentElement || live.parentNode?.host || null);
+                    let message = 'an error that could not be read';
+                    try { message = String(error).slice(0, 200); } catch {}
+                    copyErrors.push({locator: where ? locator(where) : 'body', message, placed});
+                    return placed;
+                }
+            };
             const copyOf = node => {
                 if (node.nodeType === Node.TEXT_NODE) {
                     const copy = inert.createTextNode(node.data);
@@ -824,7 +868,8 @@ async def extract_semantic_content(
                 // another asset's screenshot as that frame's (docs/09 P16-7).
                 const assetId = node.getAttribute('data-webshot-asset-id') || '';
                 if (frame && !body) unreadFrames.push({
-                    locator: locator(node), title: node.title || '', assetId});
+                    locator: locator(node), title: node.title || '', assetId,
+                    error: flat.frameFailure(node)});
                 if (body && assetId) readFrameAssets.push(assetId);
                 // A frame that was read becomes a plain container: the HTML
                 // parser reads an <iframe>'s content as text, so the frame's
@@ -886,7 +931,7 @@ async def extract_semantic_content(
                 for (const child of [...flat.children(node, body)]) {
                     const childCopy = copyOf(child);
                     if (!childCopy) continue;
-                    copy.appendChild(childCopy);
+                    if (!place(copy, childCopy, child)) continue;
                     keepsChild ||= kept.has(childCopy)
                         || (ownText && child.nodeType === Node.TEXT_NODE && rendered(child))
                         || (child.nodeType === Node.TEXT_NODE && /[\\n\\r]/.test(child.data) && breaks());
@@ -905,7 +950,7 @@ async def extract_semantic_content(
             };
             for (const child of [...flat.children(document.body, null)]) {
                 const childCopy = copyOf(child);
-                if (childCopy) clone.appendChild(childCopy);
+                if (childCopy) place(clone, childCopy, child);
             }
 
             // The OCR suffix the visuals pass appends to alt and aria text is
@@ -1370,7 +1415,7 @@ async def extract_semantic_content(
                 element.setAttribute(
                     '__TOUCH_ATTRIBUTE__', ['before', 'after'].filter(edge => edges.has(edge)).join(' '));
             }
-            return {metadata, blocks, links, jsonLd, text: (document.body.innerText || '').trim(), bodyHtml: clone.innerHTML, unreadFrames, readFrameAssets, lineNumbered};
+            return {metadata, blocks, links, jsonLd, text: (document.body.innerText || '').trim(), bodyHtml: clone.innerHTML, unreadFrames, readFrameAssets, lineNumbered, copyErrors};
         }""".replace("__LOCATOR__", LOCATOR_JS)
         .replace("__VISIBLE__", VISIBLE_JS)
         .replace("__FLAT_TREE__", FLAT_TREE_JS)
@@ -1516,6 +1561,38 @@ def with_frame_content(
     ]
 
 
+def copy_error_warnings(extracted: Mapping[str, Any]) -> list[str]:
+    """The elements a page script kept out of the bundle's copy, by name.
+
+    The snapshot inserts each copied node with the DOM's own method, and a page
+    can replace that method for every document (docs/09 P157-1). A replacement
+    that threw once the node was in left the copy whole, and is logged only. One
+    that threw first left the node, and all it holds, out of `content.html`
+    while the live page, and so the PDF, kept it.
+    """
+    errors = extracted["copyErrors"]
+    for error in errors:
+        if error["placed"]:
+            LOGGER.debug(
+                "A page script raised an error once WebShot's copy of `%s` was in "
+                "place, and the copy went on: %s",
+                error["locator"],
+                error["message"],
+            )
+    lost = [error for error in errors if not error["placed"]]
+    if not lost:
+        return []
+    named = ", ".join(f"`{error['locator']}`" for error in lost[:5])
+    more = f" and {len(lost) - 5} more" if len(lost) > 5 else ""
+    return [
+        f"A script of the page's raised an error as WebShot copied the page for "
+        f"the bundle ({lost[0]['message']}), from the DOM method it had put in "
+        f"place of the browser's, and the copy left out {len(lost)} node(s) and "
+        f"what they hold: {named}{more}. The PDF prints them wherever the page "
+        f"shows them; they are not in {_TEXT_SURFACES}."
+    ]
+
+
 def unread_text_warnings(
     extracted: Mapping[str, Any],
     assets: Sequence[VisualAsset],
@@ -1577,11 +1654,21 @@ def unread_text_warnings(
                 f"Its text is in the PDF but not in {_TEXT_SURFACES}. Text "
                 f"recognized in its screenshot, {asset.id}, is in assets.json only."
             )
-        warnings.append(
-            f"The frame at `{frame['locator']}`{title} could not be read. Its "
-            "document is cross-origin or sandboxed, and no script in the page can "
-            f"reach it. {held}"
+        # The browser's own getter answers null for a document out of reach;
+        # one that throws was replaced by a script of the page's (P157-1).
+        error = frame.get("error")
+        why = (
+            f"Reading its document raised an error ({error}), which the "
+            "browser's own getter never does, so a script of the page's had "
+            "replaced it, and WebShot took the frame as unreadable."
+            if error
+            else "Its document is cross-origin or sandboxed, and no script in the "
+            "page can reach it."
         )
+        warnings.append(
+            f"The frame at `{frame['locator']}`{title} could not be read. {why} {held}"
+        )
+    warnings.extend(copy_error_warnings(extracted))
     hosts = extracted["closedShadowHosts"]
     if hosts is None:
         warnings.append(

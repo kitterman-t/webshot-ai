@@ -54,7 +54,7 @@ import datetime
 import json
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from urllib.parse import SplitResult, urljoin, urlsplit
@@ -82,6 +82,7 @@ _META_DATE_KEYS = {
     # schema.org as microdata on a <meta>.
     "datepublished": _ORIGINAL,
     "datecreated": _ORIGINAL,
+    "uploaddate": _ORIGINAL,
     "datemodified": _MODIFIED,
     # Dublin Core in HTML, DCMI's DC.* and DCTERMS.* names.
     "dc.date": _ORIGINAL,
@@ -102,13 +103,41 @@ _META_DATE_KEYS = {
     "last-modified": _MODIFIED,
 }
 
-#: schema.org's three dates, as a JSON-LD key or a microdata `itemprop`.
+#: schema.org's dates of a work, as a JSON-LD key or a microdata `itemprop`.
+#: `uploadDate` is the date a MediaObject, a VideoObject among them, was put
+#: on its site, and is the one date a video site's VideoObject states. Not
+#: read, the walk below went on past the video to the `dateCreated` of the
+#: comment nested in it (docs/09 P150-1).
 _SCHEMA_ORG_DATES = {
     "datePublished": _ORIGINAL,
     "dateCreated": _ORIGINAL,
+    "uploadDate": _ORIGINAL,
     "dateModified": _MODIFIED,
 }
 _ITEMPROP_DATES = {key.lower(): tier for key, tier in _SCHEMA_ORG_DATES.items()}
+
+#: The schema.org properties whose values are other people's answers to the
+#: thing an object describes: its comments, its reviews (and `reviews`, the
+#: name schema.org replaced), and the answers to a question. What is said
+#: under them is never the page's date, author or site name, however deep
+#: the walk has to go to find the page's own: a video site nests its top
+#: comment in the VideoObject, and with nothing of the video's at that level
+#: the commenter's name and the comment's date were read as the page's
+#: (docs/09 P150-1). `correction` is not here: its value can be the
+#: publisher's own note, and a `CorrectionComment` is passed over by its type.
+_RESPONSE_PROPERTIES = frozenset(
+    ("comment", "review", "reviews", "suggestedAnswer", "acceptedAnswer")
+)
+_RESPONSE_ITEMPROPS = frozenset(name.lower() for name in _RESPONSE_PROPERTIES)
+
+#: The schema.org types whose objects are one person's response to a work,
+#: wherever they sit: Comment, an Answer, and a CorrectionComment, whose date
+#: is the correction's and not the work's. Question, the other type
+#: schema.org defines beneath Comment, is not here: on a question-and-answer
+#: page it is the page's subject, asked by the page's author. Nor is Review:
+#: a review at the top of a block is the page itself, a critic's review,
+#: and one under a work's `review` is passed over by that property.
+_RESPONSE_TYPES = frozenset(("Comment", "Answer", "CorrectionComment"))
 
 #: A calendar date no reader can take two ways: four-digit year, month, day,
 #: as ISO 8601 writes it (`2024-03-05`, `20240305`) or with the slashes
@@ -396,12 +425,13 @@ class DiscoveredMetadata:
     title: str = ""
     #: The names the page declares, as it writes them, joined with
     #: `AUTHOR_SEPARATOR`; or the names of its printed byline, when it prints
-    #: one that names someone they do not (docs/09 P88, P124-3).
+    #: one that names someone they do not (docs/09 P88, P124-3). Never a
+    #: commenter's or a reviewer's (P150-1).
     author: str = ""
     #: `YYYY-MM-DD`, or empty when the page declares no date that
     #: `declared_date` reads. Never one found in the text, the URL or a
     #: heading (docs/09 P82), nor one marked inside a link to another page
-    #: (P124-4).
+    #: (P124-4), nor a comment's or a review's (P150-1).
     date: str = ""
     #: The site name the page declares, as it writes it.  Never a part of the
     #: `<title>` or the URL's host (docs/09 P88).
@@ -413,6 +443,18 @@ class DiscoveredMetadata:
     #: What the page's declarations name, when `author` is the byline
     #: instead because it names someone they do not.  Recorded only then.
     declared_author: str = ""
+
+    @property
+    def declared_names(self) -> tuple[str, ...]:
+        """The names the page's declarations give, one each, whether or not
+        a byline replaced them as `author`: clean mode keeps the masthead
+        that prints them (docs/09 P156-1)."""
+        declared = self.declared_author or self.author
+        return tuple(
+            name
+            for name in (part.strip() for part in declared.split(AUTHOR_SEPARATOR))
+            if name
+        )
 
     def record(self) -> dict[str, str]:
         """The manifest's `discovered_metadata`: the four fields always, the
@@ -531,15 +573,21 @@ def declared_date(html: str) -> str:
     Read from four kinds of declaration and nothing else:
 
     - a `<meta>` whose key `_META_DATE_KEYS` names;
-    - schema.org's `datePublished`, `dateCreated` or `dateModified`, in a
-      `<script type="application/ld+json">` block (from its outermost objects
-      that state one) or as a microdata `itemprop` with a `content` or
-      `datetime` value;
+    - schema.org's `datePublished`, `dateCreated`, `uploadDate` or
+      `dateModified`, in a `<script type="application/ld+json">` block (from
+      its outermost objects that state one) or as a microdata `itemprop`
+      with a `content` or `datetime` value;
     - a `<time>` marked `pubdate`, read as a publication;
     - any other `<time>`, from its `datetime`, or its text when it has none.
 
-    A publication or creation beats a modification, and both beat a plain
-    `<time>`; among equals the first in the document wins.  A value that is not
+    A comment's, an answer's or a review's date is never read, in JSON-LD or
+    microdata: not under a property that holds responses
+    (`_RESPONSE_PROPERTIES`), nor in an object or item of a type that is one
+    (`_RESPONSE_TYPES`), nor in a `<time>` inside such an item.
+
+    A publication, a creation or an upload beats a modification, and all
+    three beat a plain `<time>`; among equals the first in the document
+    wins.  A value that is not
     a date `_DECLARED_DATE` reads is passed over, not guessed at.  A year or
     a month alone (`2019`, `2019-03`) is not a date: recording it as the 1st
     would invent a day, which is what htmldate does with a copyright year.
@@ -573,9 +621,12 @@ def declared_author(html: str) -> str:
     one read for its text whose element holds a block: an author's box with
     a biography in it is not a name.  An author stated in a form none of
     these reads (a JSON-LD `{"@id": …}` reference, say) still ends the
-    search at its level: the authors of the comments below it are not the
-    page's.  Nothing is read from a byline's class or text, a heading,
-    `rel="author"` or `twitter:creator`: `printed_byline` reads a byline.
+    search at its level.  A commenter, an answerer or a reviewer is never
+    the page's author, even when nothing above names one: what sits under a
+    property that holds responses, or in an object or item of a type that
+    is one, is not read (docs/09 P150-1).  Nothing is read from a byline's
+    class or text, a heading, `rel="author"` or `twitter:creator`:
+    `printed_byline` reads a byline.
     """
     return _author(_read_declarations(html))
 
@@ -629,6 +680,8 @@ def declared_sitename(html: str) -> str:
     the `name` of a schema.org `WebSite` in JSON-LD, from the outermost level
     of a block that holds one; the name of a JSON-LD `publisher`, from the
     outermost objects that state one; `<meta name="application-name">`.
+    Neither JSON-LD kind is read from a comment or a review, as the date
+    and the author are not (`_levels`).
     Among values of one kind the first in the document wins.  A web address
     is passed over, as it is for an author.  Never a part of the `<title>`
     or the URL's host, which is where Trafilatura's own site name can come
@@ -891,6 +944,10 @@ class _Element:
     tag: str
     #: The element is an item (`itemscope`): what it encloses is its own.
     scope: bool
+    #: The element is an item that is a response to the item around it, a
+    #: comment's or a review's (`_opens_response`): no date or author inside
+    #: it is the page's.
+    response: bool = False
     #: The element is an author read from its text: its depth and order.
     author: tuple[int, int] | None = None
     #: The element is an author that is an item.
@@ -1056,8 +1113,16 @@ class _Declarations(HTMLParser):
         """An element opening now is SVG's or MathML's, not HTML's."""
         return any(element.tag in _FOREIGN_ELEMENTS for element in self._open)
 
+    def _in_response(self) -> bool:
+        """An element opening now is inside a comment's or a review's item."""
+        return any(element.response for element in self._open)
+
     def _date_declarations(self, tag: str, attributes: dict[str, str]) -> None:
         itemprop = _ITEMPROP_DATES.get(attributes.get("itemprop", "").lower())
+        if tag != "script" and self._in_response():
+            # A comment's or a review's date, however it is marked, is the
+            # response's and not the page's (docs/09 P150-1).
+            return
         if tag == "meta":
             keys = (
                 _meta_key(attributes.get(name))
@@ -1103,6 +1168,9 @@ class _Declarations(HTMLParser):
         if not void:
             self._open_line(element)
         properties = attributes.get("itemprop", "").lower().split()
+        element.response = element.scope and _opens_response(
+            properties, attributes.get("itemtype", "")
+        )
         if "name" in properties:
             # Before this element opens: a name is its enclosing item's.
             item = self._innermost_item()
@@ -1112,7 +1180,10 @@ class _Declarations(HTMLParser):
                     element.name_of, element.text = item, _Text()
                 elif value.strip():
                     item.name = value
-        if "author" in properties:
+        # A commenter is not the page's author, even when the item around the
+        # comment names none of its own and the comment's is the outermost
+        # (docs/09 P150-1).
+        if "author" in properties and not self._in_response():
             depth = sum(1 for open_element in self._open if open_element.scope)
             place = self._places = self._places + 1
             if element.scope:
@@ -1356,6 +1427,15 @@ def _address(split: SplitResult) -> tuple[str, str, str]:
     return (split.netloc.lower(), split.path.rstrip("/") or "/", split.query)
 
 
+def _opens_response(properties: list[str], itemtype: str) -> bool:
+    """Whether a microdata item is a response to the item around it: the
+    value of a property that holds responses, or of a type that is one, as
+    `_levels` reads JSON-LD."""
+    return any(name in _RESPONSE_ITEMPROPS for name in properties) or any(
+        _schema_org_term(name) in _RESPONSE_TYPES for name in itemtype.split()
+    )
+
+
 def _attribute_value(tag: str, attributes: dict[str, str]) -> str | None:
     """A microdata property's value when an attribute holds it, "" when it is
     a URL or there is none, and None when it is the element's text.
@@ -1397,26 +1477,22 @@ def _json_ld_dates(data: list[object]) -> list[tuple[int, str]]:
     """The schema.org dates of the outermost objects in one JSON-LD block that
     state any.
 
-    Read level by level, and no deeper than the first level with a date, so
-    the dates of a comment or a review nested in an article never count when
-    the article states one of its own, whichever kind each is and wherever
-    the page put the keys.  The items of an array, `@graph`'s among them, sit
-    at the level of the array.
+    Read level by level (`_levels`), and no deeper than the first level with
+    a date, so a date nested in an article, an offer's or an event's, never
+    counts when the article states one of its own, whichever kind each is
+    and wherever the page put the keys.  A comment's or a review's never
+    counts at all (`_RESPONSE_PROPERTIES`, `_RESPONSE_TYPES`).
     """
-    level = _objects(data)
-    while level:
-        found: list[tuple[int, str]] = []
-        deeper: list[object] = []
-        for node in level:
-            for key, value in node.items():
-                tier = _SCHEMA_ORG_DATES.get(key)
-                if tier is not None and isinstance(value, str):
-                    found.append((tier, value))
-                elif isinstance(value, (dict, list)):
-                    deeper.append(value)
+    for level in _levels(data):
+        found = [
+            (tier, value)
+            for node in level
+            for key, value in node.items()
+            if (tier := _SCHEMA_ORG_DATES.get(key)) is not None
+            and isinstance(value, str)
+        ]
         if found:
             return found
-        level = _objects(deeper)
     return []
 
 
@@ -1430,23 +1506,46 @@ def _outermost(
     kind.  An object that states something in a form it cannot read gives an
     empty list, and that still ends the search at its level.
     """
-    level = _objects(data)
-    while level:
+    for level in _levels(data):
         stated = False
         found: list[str] = []
-        deeper: list[object] = []
         for node in level:
             said = state(node)
             if said is not None:
                 stated = True
                 found.extend(said)
-            deeper.extend(
-                value for value in node.values() if isinstance(value, (dict, list))
-            )
         if stated:
             return found
-        level = _objects(deeper)
     return []
+
+
+def _levels(data: list[object]) -> Iterator[list[dict[str, object]]]:
+    """The objects of one JSON-LD block, level by level from its top, as far
+    as they speak for the page.
+
+    The items of an array, `@graph`'s among them, sit at the level of the
+    array.  Left out, with all they hold, are the values of a property that
+    holds other people's responses (`_RESPONSE_PROPERTIES`) and an object of
+    a type that is one (`_RESPONSE_TYPES`), at any level: a video site's
+    first VideoObject states no author and nests its top comment, whose
+    author was read as the channel's co-author (docs/09 P150-1).
+    """
+    level = _own_objects(data)
+    while level:
+        yield level
+        level = _own_objects(
+            [
+                value
+                for node in level
+                for key, value in node.items()
+                if key not in _RESPONSE_PROPERTIES and isinstance(value, (dict, list))
+            ]
+        )
+
+
+def _own_objects(values: list[object]) -> list[dict[str, object]]:
+    """`_objects`, less those whose type is a response (`_RESPONSE_TYPES`)."""
+    return [node for node in _objects(values) if not _is_a(node, _RESPONSE_TYPES)]
 
 
 def _json_ld_author(node: dict[str, object]) -> list[str] | None:

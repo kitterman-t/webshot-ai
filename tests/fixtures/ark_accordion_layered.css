@@ -1,0 +1,5 @@
+/* In the page's own `reset` layer, and more specific than its rule for
+   `[hidden]`: this one shows the content (docs/09 P155-1). */
+@layer reset {
+  [data-scope="accordion"][data-part="item-content"][hidden] { display: block !important; }
+}

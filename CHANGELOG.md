@@ -26,6 +26,19 @@ which records the measurements behind each change.
   `--report` lists them as `removed_elements`, and a box clean mode removed
   that showed 50 or more words outside links is a manifest warning. Clean
   mode's rules are unchanged. See docs/09 P146-1.
+- **A warning for a page of the PDF that prints nothing.** A watch page's
+  PDF ended with a page holding only the running header and footer, and
+  nothing said so. After the render, each page that paints nothing inside
+  its margins (no text, no picture, no shape but white) is named, in either
+  mode. The page is not removed: Chromium has already counted it in the
+  footer's page total. See docs/09 P150-2.
+- **A warning for a paragraph of the bundle the PDF does not print.** The
+  share of the bundle's text the PDF holds is taken over the whole page, and
+  four missing tab panels left it at 0.93. Each paragraph of about 200
+  characters or more is now compared on its own too, and one of which the PDF
+  holds less than a quarter is quoted in a warning, when the page-wide share
+  did not speak. An image's alt text, and text a closed control's or a
+  carousel's warning names already, are left out. See docs/09 P155-3.
 
 - **A warning for a page that declares an article the capture does not
   hold.** A page served without its article still declares it in JSON-LD: a
@@ -539,6 +552,30 @@ which records the measurements behind each change.
 
 ### Fixed
 
+- **Clean mode keeps a masthead that holds the page's only title.** A site
+  set its masthead as a `<nav>` holding the page's only `<h1>`, its authors
+  and its date, and clean mode removed it as navigation: the PDF began at the
+  first paragraph and the log said only how many elements it removed. Clean
+  mode's rules now keep what holds the page's first visible `<h1>` when no
+  other `<h1>` would print, and a header or navigation element between the
+  title and the text that holds an author the page declares whom the print
+  would show nowhere else. A menu inside the kept element is still removed,
+  and a site header holding the site's name beside the article's own `<h1>`
+  still goes. See docs/09 P156-1.
+- **Clean mode clears a paragraph squeezed beside floats.** A citation
+  widget's floats hung out of its box, and the paragraph after it printed its
+  first word a letter to a line in the strip they left, so the text layer
+  read the word apart. In the layout at the paper's width, a block whose
+  lines sit in a band narrower than two ems beside floats is cleared below
+  them where that frees its lines. A block still squeezed is a warning that
+  names it and the float, in faithful mode too. See docs/09 P156-2.
+- **Clean mode lets a tile taller than a page break between pages.** A site
+  builder's `inline-block` tiles were cut at each page's edge, since
+  Chromium cannot break an inline box between pages, and a list item printed
+  in two halves and twice in the text layer. An inline box taller than a page
+  that fills its line is now laid out as the block it looks like. One that
+  shares its line, or any in faithful mode, is a warning that names it. See
+  docs/09 P156-3.
 - **An invisible reCAPTCHA badge is no longer "text cut off".** Its script
   parks the badge past the window's edge on purpose, and a blog's comment form
   drew the one clipping warning of a capture that lost nothing. The clipping
@@ -555,6 +592,82 @@ which records the measurements behind each change.
   chunk to its page, and the manifest's counts to the pages. The check's
   closing line no longer says that what is left must be a real change. See
   docs/09 P149 and P154.
+- **A watch page's footer names the channel and the upload, not a
+  commenter.** The site's first JSON-LD block nests the top comment in the
+  VideoObject and names no author, and three footers said "Published
+  <the comment's date> by @<commenter>; <channel>". schema.org's
+  `uploadDate` is now read as a publication date, and no date, author or
+  site name is read from a comment, an answer or a review: not under
+  `comment`, `review` or an answer's property, nor from an object or a
+  microdata item of type Comment, Answer or CorrectionComment. A review at
+  the top of a block is still the page's. See docs/09 P150-1.
+- **A watch page's PDF no longer ends with a blank page.** The 24 px the
+  site sets between the video's details and its comments stayed when clean
+  mode hid the comments, and on a page whose details nearly filled the
+  paper it started a page of its own. Clean mode drops it on a watch page.
+  See docs/09 P150-2.
+- **A watch page's chapter strip prints every chapter, each title whole.**
+  The strip scrolls sideways on screen and printed only the cards that fit
+  the page's width, the last cut mid-word, and a title longer than two
+  lines was cut at the row's height. In clean mode on a watch page the
+  strip wraps, and each card takes its title's height. See docs/09 P150-3.
+- **An icon's or a fragment's reading stays out of the PDF's text layer.**
+  A channel's avatar was read as a stray token and the channel's name at a
+  confidence over the floor, and a search of the PDF found the name twice.
+  The reading of an image no larger than 64 by 64 px, and a reading of
+  fewer than 4 letters and digits, now stay in `assets.json` and the
+  image's alt text, and a warning names each with its reason. See docs/09
+  P150-4.
+- **A closed Ark UI accordion (Chakra v3) is opened, or named.** Zag builds a
+  panel's id from the item's value, so the id held a space, and splitting
+  `aria-controls` on whitespace named two ids that do not exist: four panels
+  of an archived article were in neither the PDF nor the bundle, and nothing
+  said so. The whole value is now tried as one id first, and the
+  accordion's `data-scope`/`data-part` parts are a closed-control shape of
+  their own. `--css`'s help now says that a page's `!important` rule inside
+  a cascade layer beats an unlayered one, which is why a stylesheet that
+  showed the panels did nothing. See docs/09 P155-1.
+- **Tab panels a page folds to no height are opened, or named.** A scenario
+  page set four tab buttons with no ARIA above panels each `height: 0;
+  overflow: hidden; opacity: 0`: laid out, so not without a box, and their
+  650 words were in the bundle and not the PDF, with no warning. A region
+  right after a strip of buttons whose box, or whose panels' boxes, have no
+  height and clip what overflows, or no opacity, is now a closed region:
+  opened in clean mode and under `--collapsed open`, named otherwise. See
+  docs/09 P155-2.
+- **A carousel prints all its slides in clean mode, or is named.** A box that
+  scrolls sideways through full-width slides printed its first slide of
+  five, and the page-wide warning named no cause. In clean mode such a
+  carousel's slides are laid out one under another at the printed width,
+  kept only where every slide then shows whole and the page grows no wider;
+  one left as it was is named with how many of its slides print and where
+  the rest are, and the page-wide warning names it as the likely cause. See
+  docs/09 P155-4.
+- **A page script that throws when WebShot copies a frame no longer ends the
+  capture.** An Internet Archive replay exited 5 while the bundle was built:
+  its script hooks every inserted `<iframe>` and reads its window through a
+  getter it had wrapped twice, which recursed until the stack ran out. The
+  frame is unreadable now, as a cross-origin one is, and its warning says what
+  the read raised; a node a page's hook keeps out of the bundle's copy is
+  named. A page script's exception that still escapes a bundle script exits
+  8, naming the script and `--no-ai-bundle`. See docs/09 P157-1.
+- **A web archive's replay that re-addresses its own snapshot no longer stops
+  the lazy-load pass.** A change from `/web/<timestamp>if_/<page>` to
+  `/web/<timestamp>/<page>`, or back, with any of `if_`, `id_`, `im_`, `js_`
+  or `cs_`, is the same page; another snapshot or page is still a new one. See
+  docs/09 P157-2.
+- **Fewer warnings about what nobody sees.** The round trip to the printed
+  width passes over an inline style or text changed on an element with no box
+  before and after (its other attributes still count, since a style sheet can
+  read them), and the fixed-box check passes over WebShot's own text layer for
+  recognized text, putting one the page took away back before it measures.
+  See docs/09 P157-3.
+- **The recognized text of pictures side by side reads one label after
+  another.** Each picture's text layer lay over its neighbour's in a row of
+  logos, and a reader of the PDF dealt their words out together; a layer that
+  would lie over another now joins it as its next sentence. See docs/09
+  P157-4.
+
 - **Clean mode wraps a long address a print stylesheet writes after a
   link.** A stylesheet's `a[href]::after { content: " (" attr(href) ")" }`
   set an archive's long addresses with no break in them, and they ran past

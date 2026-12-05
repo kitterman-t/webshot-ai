@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Reading a tide table</title>
+<style>
+  body { font: 19px/1.6 Helvetica, Arial, sans-serif; margin: 0; overflow-wrap: break-word; }
+  article { padding: 0 1rem; }
+  /* A look-up widget a site writes into its articles. Its stylesheet floats
+     its columns as a grid framework does, but gives its rows no clearfix, so
+     the floats hang out of the widget's box below it. The second row's three
+     columns fill the form, which the widget's padding keeps 15px in from the
+     article's edges. */
+  .lookup-inner { padding: 0 15px 20px; background: #f4f3eb; border-bottom: 4px solid #8a2b1e; }
+  .lookup .row { margin: 0 -15px; }
+  .lookup .row-plain { margin: 0; }
+  .lookup .full { float: left; width: 100%; padding: 0 15px; box-sizing: border-box; position: relative; }
+  .lookup .quarter { float: left; width: 25%; position: relative; }
+  .lookup .half { float: left; width: 50%; position: relative; }
+  .lookup form { width: 100%; }
+  .lookup select, .lookup input, .lookup button { width: 100%; height: 46px; font-size: 18px; box-sizing: border-box; }
+</style></head>
+<!--
+  The paragraph after the widget begins beside its floats, in the 15px strip
+  the widget's padding leaves at the right, and `overflow-wrap: break-word`
+  lets Chromium set one letter to a line there: the text layer reads the first
+  word apart ("S Q UEEZED…", docs/09 P156-2). Clean mode clears the
+  paragraph below the floats; faithful mode names the paragraph and the float.
+  All text invented.
+-->
+<body>
+<article>
+  <h1>Reading a tide table</h1>
+  <p>A tide table lists the times and heights of high and low water for one
+  harbor, a day to a line, and the notes below say how to read one.</p>
+  <div class="lookup">
+    <div class="lookup-inner">
+      <div class="row"><div class="full"><h2>Look up a harbor's table</h2></div></div>
+      <div class="row row-plain"><form action="#">
+        <div class="quarter"><select aria-label="Kind"><option>Harbor</option><option>Estuary</option></select></div>
+        <div class="half"><input type="text" aria-label="Name" placeholder="Search by harbor name"></div>
+        <div class="quarter"><button type="button">Look up</button></div>
+      </form></div>
+    </div>
+  </div>
+  <p>SQUEEZEDWORDSENTINEL tables are covered on the first pages of the harbor
+  almanac. What follows are some general notes on reading the columns, the
+  heights and the corrections the harbor master adds for a spring tide.</p>
+  <p>Each line gives the date, then the time and height of each high water and
+  each low water, in the order they fall, so a day may hold three of one and
+  two of the other.</p>
+  <p>Heights are measured from the chart datum, the lowest water the harbor
+  expects in an ordinary year, and FLOATCONCLUSIONSENTINEL marks the last
+  paragraph so the capture can be checked.</p>
+</article>
+</body></html>

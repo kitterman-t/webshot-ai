@@ -385,7 +385,12 @@ there with its reason, and the run's job summary lists every skip.
    about and passed over; and its rules MUST NOT hide an element that holds
    the content region, nor one that holds a visible `<h1>` and more than
    half of the text the page would print with every such element kept
-   (docs/09 P132-1, P132-2). After the
+   (docs/09 P132-1, P132-2), nor the one that holds the page's first visible
+   `<h1>` when no visible `<h1>` would print without it, nor a header or
+   navigation element that holds, between that title and the text after
+   it, an author the page declares whom the print would show nowhere else;
+   a rule-matched element inside a kept one is still hidden (docs/09
+   P156-1). After the
    render, `clean` mode also hides a fixed box measured over the page's text,
    as item 16 bounds it, and prints the page again (docs/09 P123-6), and,
    where that measurement could not be made, a fixed bar along the window's
@@ -789,6 +794,25 @@ there with its reason, and the run's job summary lists every skip.
     page's `navigator.serviceWorker.register` MUST be refused as a browser
     refuses it, with a rejected promise, not one that resolves to nothing
     (docs/09 P135-3).
+28. **Text the print breaks apart beside a float or at a page break:**
+    before the bundle, in the layout at the paper's width that clean mode's
+    wide-box release already makes, `clean` mode clears below the floats a
+    block whose lines the page sets in a band narrower than two ems of their
+    text beside them, kept only where that frees its lines; and it makes an
+    `inline-block`, `inline-flex`, `inline-grid` or `inline-table` box that
+    holds text, is taller than a printed page and fills its line the block
+    it looks like (`flow-root`, `flex`, `grid`, `table`), which Chromium
+    breaks between lines where it cuts an inline box at each page's edge.
+    The capture log says what was changed. After the render, in the layout
+    the clipping check measures at the printed width, a capture MUST record
+    a manifest warning, in either mode, for a block still squeezed beside a
+    float, naming the block, the float, the band and what its lines hold,
+    and one for an inline box still taller than the printed page, naming
+    each box with the reason it measured: it shares its line, its `contain`
+    holds `size` or `strict` (such a box is never made a block, since no
+    display breaks it), or, filling its line, it was not made a block. A
+    check that could not run is a warning of its own (docs/09 P156-2,
+    P156-3, P156-4).
 
 ## 6. Security requirements (carried forward and new; all MUST)
 

@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>The lighthouse keepers' almanac</title>
+<style>
+  body { font: 16px/1.6 Helvetica, Arial, sans-serif; max-width: 46rem; margin: 0 auto; padding: 1rem; }
+  /* A strip of tab buttons with no ARIA, and below it one panel per button,
+     each folded rather than hidden: laid out with no height, its overflow
+     clipped and its opacity 0, until its button is pressed (docs/09 P155-2). */
+  .tab-strip { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .tab-strip button { padding: .25rem .5rem; border: 1px solid #000; border-radius: 4px; background: #fff; }
+  .tab-panel { overflow: hidden; opacity: 0; height: 0; transition: height .3s, opacity .3s; }
+  .tab-panel.is-open { opacity: 1; height: auto; }
+  /* Folded the same way, but after a heading, not a strip of buttons: no
+     control names it, so only the check of the bundle's paragraphs against
+     the PDF can (docs/09 P155-3). */
+  .keeper-note { overflow: hidden; height: 0; }
+</style></head>
+<!-- All text invented. -->
+<body>
+<main>
+  <article>
+    <h1>The lighthouse keepers' almanac</h1>
+    <p>The almanac was kept by three keepers in turn, each writing the weather,
+    the ships that passed and the oil burned in the lamp, and TABOPENSENTINEL
+    marks the part of the page that is always shown.</p>
+    <div class="tab-boxes">
+      <div class="tab-strip">
+        <button id="tab-weather">The weather</button>
+        <button id="tab-ships">The ships</button>
+        <button id="tab-oil">The oil</button>
+      </div>
+      <div>
+        <div class="tab-panel" data-tab="weather">
+          <p>The weather was written at dawn and at dusk, TABWEATHERSENTINEL, in a
+          column of its own, with the wind's direction drawn as an arrow and its
+          strength as a number of strokes beside it, and the keepers argued for
+          a whole winter about whether a gale was five strokes or six.</p>
+        </div>
+        <div class="tab-panel" data-tab="ships">
+          <p>The ships were written by name where the keeper could read one, and
+          by rig where he could not, TABSHIPSSENTINEL, so the almanac holds a
+          hundred and twelve schooners with no names at all and one with three,
+          painted over each other in three colors on the same bow.</p>
+        </div>
+        <div class="tab-panel" data-tab="oil">
+          <p>The oil was measured in the morning with a marked stick, TABOILSENTINEL,
+          and the keepers' sums of it never once agreed with the supplier's
+          bills, which the harbor office paid anyway, each year writing in the
+          margin that the lamp must be a thirsty one.</p>
+        </div>
+      </div>
+    </div>
+    <h2>How the almanac was kept</h2>
+    <p>Each keeper wrote in his own hand and his own ink, so the almanac changes
+    color every fourth week, black to brown to a faded blue, and back to black
+    when the first keeper came round again and complained about the others.</p>
+    <p>The book was rebound twice, once after the storm that broke the lantern
+    room's windows and once after the harbor office lent it to a schoolmaster
+    who kept it for a year and returned it with his own notes on the weather.</p>
+    <p>The schoolmaster's notes are in pencil, and most of them correct the
+    keepers' spelling of the ships' names, which he took from a register kept
+    at the custom house and which turns out to have been wrong more often than
+    the keepers were.</p>
+    <h2>The keepers</h2>
+    <div class="keeper-note">
+      <p>The third keeper kept a second almanac of his own, KEEPERNOTESENTINEL,
+      in which he wrote only the birds that struck the lantern at night, and
+      the harbor office never knew of it until his granddaughter brought it to
+      the museum in a biscuit tin tied with the lamp's old wick.</p>
+    </div>
+    <p>The keepers' names are on a board in the museum, beside the lamp, with the
+    years each served and the number of ships each counted, and the board is
+    wrong about the second keeper's years by exactly one winter.</p>
+  </article>
+</main>
+<script>
+  for (const button of document.querySelectorAll('.tab-strip button')) {
+    button.addEventListener('click', () => {
+      const name = button.id.replace('tab-', '');
+      for (const panel of document.querySelectorAll('.tab-panel')) {
+        panel.classList.toggle('is-open', panel.dataset.tab === name);
+      }
+    });
+  }
+</script>
+</body></html>

@@ -24853,3 +24853,949 @@ The fixture's text is the corpus's own. In `tests/test_golden.py`:
 - A `.tsv` that `content.json` does not name is not masked. A TSV column, a
   chunk's id or kind, a manifest warning, the page segmentation mode, and a
   missing TSV each still fail portable.
+## P150 — six watch pages: a commenter in the footer, a blank page, a cut chapter strip and an avatar's reading (2026-12-04)
+
+A run captured six videos' watch pages with the defaults (P120-6's
+profile), `--require-content --delay 3 --timeout 90`, on master at
+8ca7c2a1. Four things on the printed pages were wrong:
+
+- three footers named a commenter as the video's publisher, with the date
+  of the comment (P150-1);
+- one PDF ended with a page holding only the header and the footer;
+- the chapter strip printed only what fit the page's width, the last
+  chapter it showed cut mid-word and the next one missing;
+- the reading of a channel's avatar, a stray "ay" and the channel's name,
+  passed P135-7's confidence filter and reached the text layer.
+
+### P150-1 — a commenter named as the publisher, with the comment's date
+
+The footer clean mode adds to a watch page said, on three of the six,
+"Published <date> by @<commenter>; <channel>.", where the date was the day
+of the top comment. On one of the three the comment had been posted the
+day of the upload, so only the name was wrong there; on the other two the
+date was 38 and 66 days late.
+
+The site now ships, on some watch pages, two JSON-LD blocks. The first is
+a VideoObject with `@id`, `name`, `thumbnailUrl` and `uploadDate`, and the
+top comment nested under `comment`: a schema.org Comment (its `@type`
+written as `https://schema.org/Comment`) with a `dateCreated`, a `text`,
+an `author` Person and an `upvoteCount`. It names no author for the video.
+The second is the VideoObject with the description, `duration`,
+`uploadDate`, `genre` and the channel as its `author`. The other three
+pages carried the second block alone.
+
+- **The date.** `_json_ld_dates` reads schema.org's dates level by level
+  and stops at the first level that states one. `uploadDate` was not among
+  them, so nothing stated a date at the video's level, the walk went on to
+  the comment, and its `dateCreated`, a creation and so read as a
+  publication, was the page's.
+- **The author.** `_outermost` reads `author` the same way, level by level.
+  The first block's VideoObject states none, so the walk went on to the
+  comment and kept the commenter; the second block gave the channel. Both
+  are the one kind of declaration (JSON-LD), so they were joined.
+
+Replayed on the six captures' own JSON-LD blocks (the bundle's
+`structured-data.json`, which records JSON-LD only), master's reader gave
+the comment's date and "@<commenter>; <channel>" on the three commented
+pages, and no date at all from the JSON-LD of the other three: their dates,
+which were right, came from elsewhere in their markup.
+
+What changed, in `capture/discover.py`:
+
+- **`uploadDate` is a publication date** (`_ORIGINAL`), as a JSON-LD key,
+  a microdata `itemprop` and a `<meta itemprop>`. schema.org defines it on
+  MediaObject, VideoObject among them, as the date the media was put on the
+  site, and it is the one date a video site's VideoObject states. A
+  VideoObject now stops the walk at its own level. A page that states both
+  a `datePublished` and an `uploadDate` that differ gets the first in the
+  document, as with any two dates of one tier.
+- **A response is never the page's date, author or site name**, however
+  deep the page's own would be (`_levels`, shared by the dates and by
+  `_outermost`):
+  - the values of `comment`, `review`, `reviews` (the name schema.org
+    replaced), `suggestedAnswer` and `acceptedAnswer` are left out, with
+    all they hold, at any level (`_RESPONSE_PROPERTIES`);
+  - so is an object whose type is Comment, Answer or CorrectionComment,
+    wherever it sits, a top-level array included (`_RESPONSE_TYPES`). A
+    CorrectionComment's date is the correction's, not the work's.
+  - Not left out: Question, the third type schema.org defines beneath
+    Comment, which on a question-and-answer page is the page's subject,
+    asked by its author; Review as a type, since a review at the top of a
+    block is the page itself, a critic's review with the critic as its
+    author (a review under a work's `review` is left out by the property);
+    and `correction`, whose value can be the publisher's own text note.
+- **Microdata reads the same way.** An item that is the value of one of
+  those properties (`itemprop="comment"`, say), or whose `itemtype` is one
+  of those types, holds no date of the page's, whether a date `itemprop`, a
+  `<meta itemprop>` or a `<time>`, and no author of the page's. Before, a
+  microdata comment's author was the page's when the item around it named
+  none, since it was then the outermost.
+
+The docstrings of `declared_date`, `declared_author`, `declared_sitename`
+and `watch_page_note`, the manifest's `DiscoveredMetadata` (and so
+`schemas/manifest.schema.json`) and the bundle guide now say that
+`uploadDate` is read and that a response's date and author are not.
+
+The same replay on the fixed reader gave each page's `uploadDate` and its
+channel alone, on all six. The three PDFs delivered with the wrong footer
+carry it until they are captured again; the page body above it gave the
+right date and channel.
+
+No golden case declares a comment, a review or an `uploadDate`, so none
+moved.
+
+The tests: `tests/fixtures/watch_page/commented.html` is a synthetic watch
+page shaped like the two blocks, its comment dated weeks after the upload,
+and no other date. Master's code printed "Published 2023-04-02 by
+@tidewatcher-4821; Quayside Ferry Company." in its footer;
+`tests/test_watch_page.py` reads it with `read_metadata` and captures it,
+and expects the upload's date and the channel alone. `tests/test_discovery.py`
+adds a case for each property and type left out, in JSON-LD and microdata,
+for `uploadDate` read three ways, and for the Question and the top-level
+Review that are still read. Each new case that is left out failed on
+master's code.
+
+### P150-2 — a last page that held only the header and footer
+
+One of the six PDFs was two pages, the second holding only the running
+header and footer. Everything the page shows was on page 1.
+
+Captured again from the same address, with the render step wrapped to
+measure the page first: at the paper's width the last text ("Show less",
+the description's control) ended at 1602 px and the document at 1640 px.
+Below the description's grey box, which ends at 1616 px, the only thing was
+`ytd-watch-metadata`'s `margin-bottom` of 24 px, the gap the site sets
+between the video's details and its comments, which clean mode hides.
+Every other element past the last text had no height. The details sit in
+`#primary`, a flex item of the page's columns, which takes its last child's
+margin into its height. Chromium cuts a margin that meets a page break at
+the end of a plain block, but not one inside a flex item's height: printed
+with Chromium, 900 px of text and an 80 px margin made two pages inside a
+flex item, the second holding only the header and footer, and one page
+inside a `flow-root` block. The page prints shrunk to fit a wider layout
+(the printed width the capture measured was 1168 px), so the 24 px was about
+10 pt on the paper, and page 2 began 4.9 pt before the layout's end: PDFium
+read on it a white fill over the page, a white strip 4.9 pt tall at the top
+of its content area, and the header's and footer's text in the margins. The
+same capture with `--css` setting that margin to 0 printed one page.
+
+What changed:
+
+- **Clean mode drops the gap on a watch page.** `WATCH_PAGE_CSS`, adopted
+  after clean mode's print stylesheet on a watch address alone, and before
+  `--css`, which keeps the last word, sets `ytd-watch-metadata`'s
+  `margin-bottom` to 0. The comments it spaced the details from are hidden.
+- **A page that prints nothing is named, in either mode.** After the last
+  render, `render/blank_pages.py` reads the PDF with PDFium
+  (`pdfium_bridge.blank_pages`) and names each page that paints nothing
+  inside its margins: no text, no image, no shading and no shape in a colour
+  but white. The running header and footer print in the margins, so a page
+  holding only them is named. Without them the whole page is read, since a
+  page's own `@page` margin is then in force (P115) and the margins are not
+  WebShot's to vouch for. A form is looked into, not counted, and each page
+  is read only until the first thing it shows. A PDF that cannot be read is
+  said to be unchecked.
+- **The page is not removed.** Reprinting without it was tried: Chromium
+  prints the document's page total in the footer whatever `page_ranges`
+  asks for, and a one-page print of a two-page layout said "Page 1 of 2".
+
+The delivered PDF, read by the new check, has page 2 named. Captured again
+with this change, the page printed two pages, the second holding the
+video's details: the strip that now wraps (P150-3) adds a row of cards.
+The check named no page in that capture, nor in the two other watch pages
+captured again.
+
+### P150-3 — the chapter strip cut at the page's edge
+
+The "Chapters" strip printed only the cards that fit the page's width: 7
+of 8 on two of the pages, the 7th cut mid-word and the 8th missing. On one
+of them three titles longer than two lines were not whole in the strip
+either, and were printed only in the description.
+
+The strip is a `ytd-horizontal-card-list-renderer`: a `#scroll-container`
+that clips what it does not show (`overflow: hidden`), around `#items`, an
+inline block that does not wrap (`white-space: nowrap`), capped at
+`max-height: 160px` and moved sideways with a `transform` as its arrows are
+pressed. Each card is 165 px tall, its link 157 px, and its title is
+clamped to two lines. WebShot's release of text a page truncates
+(`release_clamped_text`) marked and released the long titles; each then ran
+to three or four lines, past its card and past the row's 160 px, and was cut
+there instead.
+
+The strip now wraps, in clean mode on a watch page (`WATCH_PAGE_CSS`): the
+container shows what it holds, the row wraps and has no cap and no shift,
+the arrows are hidden, and each chapter card and its link take their
+content's height, top-aligned in the row. Captured again, each page printed
+all 8 cards in two rows, and every title was in the PDF's text twice, once
+in the description and once in the strip, where before the strip held 3
+of the 8 whole on one page and 6 of 8 on the other.
+
+Hiding the strip when the description lists the chapters was the other
+choice, and was not taken. It needs each card's title and time matched to
+the description's lines, and a video's automatic chapters are in no
+description, so a strip judged wrongly would print none of them. Wrapping
+prints what the strip holds and judges nothing; it costs a second row of
+cards. Only a strip of chapter cards changes, one that holds a
+`ytd-macro-markers-list-item-renderer`: the site's other card shelves in a
+description were not measured.
+
+### P150-4 — an avatar's reading in the text layer
+
+One page's text layer held "Text recognized within visual asset asset-008:"
+and two tokens, a stray "ay" and the channel's name, read from the
+channel's avatar, 36 by 36 px, at a mean confidence of 72.63, over P135-7's
+floor of 70. The card prints the name beside the avatar, so a search found
+it twice. Another page's layer held the reading of a 64 by 64 px channel
+avatar, at 80.99, the same way. And one more reading over 70 was the kind
+P135-7 was written for: "Bu", at 83.28, from a video's thumbnail in the
+chapter strip, out of the layer then only because the strip cut its card
+off the page, which P150-3 now prints.
+
+Besides the confidence, two rules now keep a reading out of the layer
+(`visuals._left_out`):
+
+- **An image no larger than 64 by 64 px** (`OCR_LAYER_ICON_SIZE`), the size
+  of an icon or an avatar. 64 is the larger of the two avatars measured;
+  the 112 by 64 px thumbnails beside them, whose readings were words, are
+  wider.
+- **A reading of fewer than 4 letters and digits** in all
+  (`OCR_LAYER_MIN_CHARACTERS`): "Bu", and P135-7's "me)" and "(9)". 4 is
+  one more than the longest stray token measured. Dictionary words were
+  the rule first proposed. A word list would depend on the OCR language and
+  is not WebShot's to ship, and counting words would read a line of Chinese
+  or Japanese, written without spaces, as one word; letters and digits
+  count the same in every script.
+
+As with P135-7's, the readings stay in `assets.json` and the image's alt
+text, and a manifest warning names each asset left out, in the assets'
+order, with its size or its length. P135-7's warning, for the confidence, is
+unchanged, and an asset is named for the first reason that holds,
+confidence first. Captured again, the two avatars and "Bu" were left out
+and named, and none of the three PDFs held a recognized-text line in its
+text, where the two delivered PDFs held one each.
+
+### P150-5 — what moved, what this does not cover, and the tests
+
+What moved: no golden case is a watch page, holds an image no larger than
+64 by 64 px with a reading, or a reading of fewer than 4 letters and digits
+over the confidence floor, and none prints a page with nothing on it.
+
+What this does not cover:
+
+- **A blank page under a shape or a colour.** A page that paints only a box
+  of colour, a rule, or a dark page's background is not named: PDFium reads
+  ink on it, though a reader sees nothing of the page's.
+- **A page with no margins to read past.** With `--margin 0`, a header and
+  footer, if printed, print over the content area, and a page holding only
+  them reads as holding text.
+- **Two short words.** "me Car", read at 70.98 from a video's thumbnail,
+  has 5 letters and goes into the layer. A dictionary would have let it in
+  too.
+- **The site's other card shelves**, and a strip whose cards are not the
+  chapter renderer, still print what fits.
+
+The tests:
+
+- `tests/fixtures/watch_page/trailing_margin.html` is a watch page whose
+  details, fixed at 1033 px so no font can move the page's end, sit in a
+  flex column followed only by the site's 24 px margin. Clean mode prints
+  one page and names nothing; faithful mode prints two and names page 2.
+  Without `WATCH_PAGE_CSS`, clean mode printed two.
+- `tests/test_blank_pages.py` prints small pages with Chromium: a trailing
+  margin in a flex item, two page breaks in a row and a white box each
+  leave a blank page; the margin in a `flow-root` block, a grey box, a
+  picture and one word do not; and read to the page's edges, the header
+  and footer count as content.
+- `tests/fixtures/watch_page/chapters.html` holds the strip's shape with 8
+  cards, one title over two lines, and a description that does not list
+  them. Clean mode prints every title whole; faithful mode prints the strip
+  as the site shows it, without the 8th, and so did clean mode without
+  `WATCH_PAGE_CSS`.
+- `tests/fixtures/ocr_layer_avatar.html` is a channel card with a 36 by 36
+  px avatar and a 150 by 85 px thumbnail; `tests/test_ocr_layer.py` reads
+  both with an engine that returns two tokens at 72.63, and then two
+  letters at 83.28. Both cases failed on the code before this change.
+## P155 — text the bundle held and the PDF did not: an accordion whose ids hold spaces, tab panels folded to no height, a carousel's other slides (2026-12-04)
+
+Three public pages, captured in clean mode, each exited 0 with a PDF that
+lacked text the page held, and no warning named it: an archived article whose
+accordion stayed closed, a scenario page whose tab panels were folded away,
+and a database's home page whose carousel printed its first slide of five.
+Each is a shape the closed-control check (P102, P120, P132-6) or the clipping
+check (P16-8) should have reached and did not, and in two of them the bundle
+held the text and the page-wide share (P97) averaged its loss away.
+
+### P155-1 — an Ark UI accordion: ids with spaces, and a reset in a cascade layer
+
+A privacy association's article, archived by a web archive, is built on
+Chakra v3, whose accordion is Ark UI's, run by Zag's state machine. Four items
+in the article's body printed as closed bars. Their panels, read from the live
+document, held 1,732, 1,573, 3,272 and 3,050 characters. None of it was in the
+PDF or in `content.md`, which held the four labels, and the closed-control
+warning did not fire.
+
+- **The ids hold spaces.** The trigger is `<button data-scope="accordion"
+  data-part="item-trigger" aria-expanded="false" aria-controls="accordion:…:content:<value>">`,
+  and Zag builds the id from the item's value, here a phrase of two words.
+  `collapsed.py` split `aria-controls` on whitespace, as the attribute's
+  grammar says, looked up `accordion:…:content:<first word>` and `<second
+  word>`, found neither, and so neither reported nor opened the panel, a
+  `<div data-part="item-content" hidden>`.
+- **A stylesheet could not show them.** `--css` with
+  `[data-scope="accordion"][data-part="item-content"] { display: block
+  !important }` changed nothing. Chakra's reset is `@layer reset {
+  [hidden]:where(:not([hidden='until-found'])) { display: none !important } }`,
+  and among `!important` declarations a layered one beats an unlayered one,
+  whatever their specificity. The same rule inside `@layer reset`, with a
+  third attribute selector to outweigh the reset's one, showed all four, and
+  that capture was delivered: ten pages where the default gave seven.
+
+The fix:
+
+- `aria-controls` is looked up whole first, and split only when no element
+  has the whole value as its id.
+- The accordion is known by its parts as well, as AEM's is by its hooks
+  (P132-6): a `[data-scope="accordion"][data-part="item-trigger"]` and the
+  `item-content` of the same `item`, or, without an item around them, the
+  first `item-content` after the trigger or one of its two nearest
+  ancestors. A trigger a template stripped of its ARIA is found so.
+- Opening was already right: it takes the `hidden` attribute away, which the
+  reset then no longer matches.
+- `--css`'s help says a page's `!important` rule in a cascade layer beats it
+  unless the user's rule is in the same layer and at least as specific.
+
+Re-captured as before, in clean mode, the archived article opened 4 closed regions
+and printed ten pages.
+
+### P155-2 — tab panels folded to no height
+
+A scenario page's introduction has four tab buttons. Below them, a wrapper
+holds four panels, each `overflow: hidden; opacity: 0; height: 0` until its
+button is pressed, with a 300 ms transition. The buttons have no
+`aria-expanded` or `aria-controls`, and the panels are laid out, so they have
+a box. The closed-control check looks for a control the page marks, or a
+region with no box, and found neither. `content.md` held all four panels,
+about 650 words, an author's correction note among them; the PDF held none,
+and nothing said so.
+
+The fix makes such a region a closed one, of a kind of its own, `folded`:
+
+- **Folded** is a box laid out in the flow that shows nothing: its opacity is
+  0, or it is under 1 px tall and clips what overflows it vertically. One
+  positioned absolutely or fixed is not: a screen reader's label is clipped
+  to a pixel that way, and a popup is not a panel.
+- **After a strip of buttons.** The region is found as the "goes on" region
+  is (P120-2), among the next two siblings of a button or of one of its three
+  nearest ancestors, and only after a button (`button`, `[role="button"]`,
+  `[role="tab"]`) that sits in a strip: the nearest ancestor holding two or
+  more, whose text is at least half their labels. A region is the folded box
+  itself, or the folded boxes among its children, one per button as a tab
+  group has them; it must hold `MIN_CHARACTERS` of text read from its folded
+  boxes alone, at most half of it link text.
+- **Opened** by marking each folded box, and one rule gives it its height
+  back (`height: auto`, `max-height: none`, `overflow: visible`), its
+  opacity and its visibility, and keeps its display: given `revert`, a flex
+  or grid panel would lose its layout. The rule also takes away the box's
+  transition. Without that the fixture's panels, which fade in over 300 ms,
+  still read as folded when opening counted them a moment later, and the
+  count said none were opened.
+- **Named** otherwise, with the first button and the region; a region with
+  neither an id nor a class is named with what holds it (`div.tab-boxes >
+  div`).
+
+Re-captured as before, in clean mode, the scenario page opened 14 closed regions,
+its 13 closed `<details>` and the tab group, and printed 49 pages where it had
+printed 47, all four panels among them. In faithful mode the warning names the
+tab group's first button and the wrapper, 3,911 characters, in the bundle but
+not in the PDF.
+
+### P155-3 — each long paragraph compared with the PDF on its own
+
+The printed share is taken over the whole page, and the scenario page's four
+panels were about 650 words of 15,000: the share stayed at 0.93, far above
+P97-2's floor of 0.5. That figure was measured on the old capture's
+`content.md` with its links' targets taken out, standing in for
+`content.txt`, which the evidence did not keep; on the database page of
+P155-4 the same stand-in measures 0.438, where the capture itself measured
+0.44.
+
+So each line of the bundle's text with 160 letters and digits or more, about
+200 characters of English, is compared on its own too
+(`text_layer.unprinted_paragraphs`), with the same runs of 20 letters and
+digits. Counting the length in letters and digits means every paragraph
+compared holds runs to look for, and none passes for having none. One of
+which the PDF holds less than a quarter of the runs is not printed, and a
+warning quotes the first ten words of up to five such paragraphs, with
+their lengths, and counts the rest. Every one is kept; none is dropped for a
+count. A PDF whose text layer is empty lacks every paragraph, and each is
+named. Two kinds are counted apart and not named:
+
+- **An image's alt text.** The extraction writes it as the picture's caption,
+  a line of `content.md` and `content.txt` of its own, where the PDF prints
+  the image: a news photo's 264-character credit read as a paragraph the PDF
+  lacked. The alt texts are read from the bundle's `content.html`.
+- **Text another warning names**: a closed region's that stayed closed, a
+  carousel's hidden slides'. The tab panels in faithful mode are the closed
+  regions' warning's to name, and are not named twice.
+
+The warning is given only when the page-wide share did not speak, which says
+the PDF lacks much more than a paragraph; it is recorded after the share's
+and the wall's.
+
+The threshold was set over 477 earlier captures that keep a `content.txt`
+beside their PDF, with WebShot's own notes on a video, which the bundle gains
+after the comparison reads it, cut out. Of 6,210 paragraphs of that length,
+the PDF held under a quarter of 19. Five were images' alt texts. The 14 others
+were each missing from the PDF, under 0.01 every one: two paragraphs of an
+open-data portal's closed `<details>`, in five captures of it, and the last
+sections of a code host's README, which a box wider than the page ran off
+the page's edge (P123-3), in four. The next lowest that was not alt text was
+0.47, a formula whose bundle text is its TeX source and whose print is its
+symbols. On the scenario page's old capture the check names nine paragraphs,
+all of them in the panels' stretch of `content.md`.
+
+### P155-4 — a carousel prints its first slide
+
+An incident database's home page shows its five latest reports in a
+carousel: a strip `display: flex; overflow-x: scroll; overflow-y: hidden;
+scroll-snap-type: x mandatory` of five slides, each `width: 100%;
+flex-shrink: 0`, inside a column with `overflow: clip`. The PDF printed the
+first slide. `content.md` held all five, and the only warning was the
+page-wide share, 1,728 of 3,949 runs (44%), whose causes it listed in
+general.
+
+- **Why the clipping check said nothing.** It counts text a reader reaches by
+  scrolling a box, but a line wholly outside a box that hides or clips its
+  overflow is hidden by design (P16-8), and the column's `overflow: clip` put
+  the four other slides outside it.
+- **The print was shrunk to fit as well.** The first letter of
+  the page's heading is 11.7 pt wide in the original capture, and
+  17.5 pt once the slides are laid out: the strip's overflow made Chromium
+  lay the page out half as wide again as the paper, 1,168 px for 779, and
+  shrink it. A clean capture with the carousel's release turned off printed
+  the letter at 11.7 pt and three pages, as the original had, so the strip,
+  not the mode, made the difference. The report's hand-made stylesheets
+  printed all five slides on 11 pages with the column "a third of the page",
+  which looks like the same change, the page at the paper's width, where its
+  own layout keeps the column narrow; those runs were not measured further.
+
+The fix, `capture/carousels.py`:
+
+- **A carousel** is a box in the page's content, not in a header, navigation,
+  footer, aside or dialog, whose `overflow-x` is `auto` or `scroll`, which
+  overflows at the printed width, and which holds two or more slides: its
+  children with a box, other than inline runs of text. It also snaps on the
+  inline axis, or has a slide wholly out of its view. A table, a `<pre>`, a
+  `<code>`, a text area and a strip with the role of a tab list, menu bar,
+  toolbar or list box are not one. Whether a page has one is asked first at
+  the window's width, where a strip that snaps counts though it may fit, so
+  only such a page pays for a printed-width probe and a round trip.
+- **In clean mode** the slides are laid out one under another at the printed
+  width, inside the round trip of P145, as a scrolling table is let wrap
+  (P16-11). The carousel becomes a block, its overflow visible, its height
+  its content's, its snapping off and its white space wrapping; its slides
+  keep their display and lose their own width, a float, a translation and
+  the margins to either side. The layout is kept only where the carousel then overflows
+  no longer, sits inside the page, leaves the page no wider than it was or
+  than the paper, shows every slide whole inside its own view and every box
+  around it that clips, and has no two slides drawn over each other.
+  Otherwise it is undone.
+- **Named otherwise**, in faithful mode and where the layout did not fit:
+  how many slides print whole, how many characters the others hold, and
+  where that text is. Where is read from the bundle, as the closed regions'
+  warning reads it (P120-3), but by runs: the hidden slides' text is in the
+  bundle when it holds half their runs or more, each slide's taken on its
+  own line. A sampled-words test was tried first, and the database page's
+  slides opened with an image placeholder's "Loading..." for a screen
+  reader, which the bundle leaves out, so it said text was in neither
+  deliverable that the bundle held whole. Slides too short to hold a run,
+  a caption of three words each, give the comparison nothing to look for:
+  they are said to be missing from the PDF, which their layout shows, and
+  nothing is said of the bundle. Before review, a share of 0 for them said
+  "in neither", though `content.txt` held every caption (review of #429).
+  A carousel whose hidden slides hold fewer than 20 letters and digits
+  between them, as many as one run, is not named; counting characters
+  instead let spaces and punctuation make up the count.
+- **The closed regions' warning** had the same gap: a region with no words
+  to sample, its count having read text a reader never sees, fell through
+  to "in neither". It is now said only to be missing from the PDF.
+- **The page-wide share names it.** When the share is below the floor, its
+  warning names each carousel left showing only some slides as the likely
+  cause, and keeps the general causes for the rest of the difference.
+
+Re-captured as before, in clean mode, the database page laid out its one carousel,
+printed all five slides at the paper's width and ran to nine pages. In
+faithful mode the warning names `div.flex.h-full.snap-mandatory`, one of five
+slides showing, the other four 3,305 characters in the bundle but not in the
+PDF, and the share's warning names it.
+
+### P155-5 — what moved
+
+- **No golden case.** The corpus's pages hold no carousel (the one sideways
+  scroller among them is a `<pre>`, which is not one), no strip of buttons
+  over a folded box, and no paragraph the PDF lacks. The golden corpus, its
+  second path and parity passed unchanged.
+- **A page with a carousel pays for a printed-width probe and a round trip**
+  where it may not have before, in faithful mode too, where the carousel is
+  only measured. Such a round trip can bring P145's warning that the page did
+  not put itself back.
+- **`content.html` keeps the marks**, as it keeps opening's
+  `data-webshot-opened="true"`: a folded panel opened carries
+  `data-webshot-opened="folded"`, and a carousel laid out
+  `data-webshot-unrolled="true"`.
+- **`CollapsedRegion` carries the region's text**, for P155-3, and its
+  `kind` can be `folded`.
+
+### P155-6 — what this does not cover
+
+- **A folded box after anything but a strip of buttons** is not a closed
+  region: nothing names the control that opens it. P155-3's check names its
+  paragraphs when they are long enough; nothing opens it.
+- **Tab panels hidden with `display: none` or `hidden`** behind tabs with no
+  ARIA, and a `role="tab"` that names its panel by `aria-controls` without
+  `aria-expanded`, are not closed regions.
+- **A carousel that moves its slides by a transform** inside a box that only
+  hides its overflow, rather than scrolling, is not one; nor is one in a
+  frame. A strip that neither snaps nor overflows at the window's width is
+  not asked about at the printed width, where it might overflow.
+- **A laid-out carousel's arrows** stay where the page placed them, absolutely,
+  over the slides now stacked under them. On the database page and the
+  fixture they are pictures, not text.
+- **Text in neither the bundle nor the PDF** is beyond P155-3's check, which
+  compares the two; P155-1's case was such text, and is the closed regions'
+  check's. So is a line under 160 letters and digits: a heading, a label, a
+  short slide's caption.
+- **The scenario page's other findings** (its masthead, a `<nav>` holding the
+  page's only `<h1>`, removed as page chrome) are not this entry's.
+
+### P155-7 — the tests
+
+Three fixtures, all their text invented:
+
+- `ark_accordion_page.html`: an Ark UI accordion of two items whose ids hold
+  a space, the second trigger without ARIA, under a reset that hides
+  `[hidden]` with `!important` in `@layer reset`;
+  `ark_accordion_unlayered.css` and `ark_accordion_layered.css` beside it.
+- `folded_tabs_page.html`: three tab buttons with no ARIA over three panels
+  folded to no height and opacity, fading in over 300 ms, in a wrapper with
+  neither id nor class; and, after a heading, one more box folded the same
+  way.
+- `carousel_page.html`: a snapping strip of four full-width slides in a
+  column that clips; a second carousel in a banner of fixed height that
+  clips, which laid out would run past its foot; and a snapping strip whose
+  two cards fit.
+- `carousel_captions_page.html`: a carousel of five slides captioned with
+  three words each, too short to hold a run (review of #429).
+
+Master's code, run on each of the first three, printed none of the hidden text, and named none
+of it: the accordion and the tabs with no warning at all, the carousels with
+only the page-wide share's.
+
+- `tests/test_collapsed_content.py`: the accordion is named by its whole id
+  and by its parts, both in neither deliverable, and opened past the layered
+  reset in clean mode; an unlayered `--css` rule does not show it and a
+  layered one does. The tab group is named, as `div.tab-boxes > div`, in the
+  bundle and not the PDF, and the box after the heading is not; clean mode
+  opens the panels and not that box, and counts one region opened. A region
+  with no words to sample is said only to be missing from the PDF.
+- `tests/test_unprinted_paragraphs.py`: a missing paragraph is named and a
+  printed one is not; a short line is not compared; a PDF with no text lacks
+  every paragraph; a quarter or more counts as printed; recognized text is
+  not compared; alt text and named text are counted apart; every missing
+  paragraph is kept and five are quoted; the warning's wording; alt texts
+  are read from images alone. End to end, the folded box after the heading
+  is named in both modes, and the tab panels are not named in it.
+- `tests/test_carousels.py`: the warning's wording, where the text is read
+  from the bundle, the cap of three, the check that could not run, and the
+  share's warning naming a carousel; faithful mode names both carousels and
+  the share names them, with no paragraph warning; clean mode lays out the
+  first, prints all its slides, and names the banner's with the remedy that
+  is left; at the printed width only the strip that overflows is laid out;
+  a carousel with under 20 letters and digits hidden is not kept, however
+  many characters it has. Captions too short to hold a run are said to be
+  missing from the PDF and never "in neither", in the warning and end to end
+  on the captions fixture, whose bundle holds every caption.
+## P157 — a replay script's frame getter, a replay's own address, warnings about what nobody sees, and OCR labels laid over each other (2026-12-04)
+
+Four defects from one session saving public web pages, two of them through
+the Internet Archive. The pages stay out of this repository; each defect is
+reproduced by a synthetic fixture, and each fixture fails on master's code.
+
+### P157-1 — a page script that throws when WebShot copies a frame ended the capture with exit 5
+
+- **Seen.** An Internet Archive replay (`/web/<timestamp>if_/<page>`) failed
+  at "Building AI-ready content bundle…" with `Page.evaluate: RangeError:
+  Maximum call stack size exceeded`, its stack alternating between the replay
+  script's `initIframeWombat` and `HTMLIFrameElement._get_contentWindow`.
+  `--exclude iframe` failed the same way, since the frames stay in the
+  document; `--no-ai-bundle` completed.
+- **Cause.** The replay script (wombat) replaces the getters of
+  `HTMLIFrameElement.prototype.contentWindow` and `contentDocument` with one
+  that first calls `initIframeWombat(frame)`, which reads the window through
+  `frame._get_contentWindow`, the getter it found when it was installed.
+  Installed twice, that is its own first wrapper, so every read recurses
+  until the stack runs out. Every read of a frame's document WebShot makes was
+  already inside a try (`FLAT_TREE_JS`'s `frameBody` and `trees`,
+  `RENDERED_TEXT_JS`, `SETTLE_INSIDE_SCRIPT`), and a read that throws there
+  only made the frame unreadable. The throw came from an insertion: wombat
+  also replaces `Node.prototype.appendChild`, `insertBefore` and
+  `replaceChild`, and calls `initIframeWombat` on an `<iframe>` once it is
+  inserted. The snapshot builds its copy of the page in an inert document
+  with `appendChild`. That document shares the window's prototypes, so
+  copying an unread frame ran the hook, and its RangeError escaped the
+  evaluate, which `classify` makes 5, "capture integrity failure", as it does
+  every Playwright error that is not a network one. The fixture fails on
+  master the same way, frame for frame: exit 5, the stack alternating
+  between `initFrame` and `HTMLIFrameElement.get [as _get_contentWindow]`.
+- **Fix.**
+  - `FLAT_TREE_JS` records what a frame's read raised (`frameFailure`). The
+    browser's own getter answers null for a frame out of reach and never
+    throws, so a throw is a script of the page's. The frame is unreadable, as
+    before, and its warning says what the read raised rather than calling it
+    cross-origin.
+  - The snapshot inserts each copied node through `place`, which catches a
+    throw. A hook that throws once the node is in, as wombat's does, leaves
+    the copy whole, and is logged at debug. One that throws first leaves the
+    node and all it holds out of `content.html`, and `copy_error_warnings`
+    names each such node; the live page, and so the PDF, keeps it.
+  - `_bundle_errors` makes a Playwright error whose innermost stack frame is
+    a script the page loaded (an `http`, `https`, `file` or `blob` address)
+    exit 8, "bundle build failure", naming the script and `--no-ai-bundle`.
+    WebShot's own scripts are evaluated, not loaded, so their frames read
+    `<anonymous>` or `eval at evaluate`; an error thrown there, or one with no
+    stack, is unchanged. This is the backstop for a page script's exception
+    in some other method the bundle's scripts call.
+- **Fixture.** `tests/fixtures/frame_getter_throws.html` installs the
+  double-wrapped getters and the insertion hook; with `#throws-first` the hook
+  throws before it inserts. `tests/test_page_script_frames.py` holds both
+  captures, and the exit-code backstop on the replay script's own stack with
+  its address replaced.
+
+### P157-2 — a replay that re-addresses its own snapshot stopped the lazy-load pass
+
+- **Seen.** Replays served at `/web/<timestamp>if_/<page>` rewrote their
+  address to `/web/<timestamp>/<page>` once scrolled. The pass took that for a
+  site appending its next article (P120-4) and stopped at its third step. The
+  article happened to be complete; a longer one would have been cut short.
+- **Fix.** `capture/prepare.same_address` takes two addresses for one page
+  when they differ only in the fragment, as before, or when both are replay
+  addresses of the same archive, timestamp and archived page and one adds or
+  drops a replay modifier (`if_`, `id_`, `im_`, `js_` or `cs_`). A modifier
+  swapped for another (`if_` to `id_`, the snapshot as archived rather than
+  replayed), another timestamp, another archived page or another archive is
+  still a new address.
+- **Fixture.** `tests/fixtures/scroll_pass/replay_readdresses_itself.html`,
+  served at a `/web/…if_/…` address, rewrites it on the first scroll and loads
+  the rest of its story as the window nears the end. Master's rule stops at
+  step 2 and loses the last paragraph. A parametrized test holds
+  `same_address` both ways round.
+
+### P157-3 — two warnings about what nobody sees
+
+- **The round trip** (`render/round_trip.py`). A search box's suggestion
+  table, `display: none` at every width, had its inline style rewritten on
+  resize, from `width: 323px; display: none; …` to `width: 2px; display:
+  none; …`, and every capture of the site said the page had changed its
+  document and not changed it back. `WATCH_SCRIPT` now notes which elements
+  have no box as the trip begins: a tree walk that calls `getClientRects`,
+  counts `display: contents` as a box, and does not go inside an element with
+  none. `BACK_SCRIPT` passes over an inline `style` change, and a text change
+  that leaves the text non-empty both ways and is not an option's, on an HTML
+  element that had no box then and has none now. Its other attributes, and
+  its children coming or going, still count, because a style sheet can read
+  them to draw something else: a sibling (`+`, `~`, `:nth-child`), an
+  ancestor (`:has()`), the element emptied or filled (`:empty`). An element
+  that gained a box, or lost one, is a change.
+- **The fixed-box check** (`render/covering.py`). On a page with two copies of
+  a chart, one for wide windows and one, hidden there, for narrow ones, the
+  check said it could not measure because a `span` inside the chart's box was
+  "removed from 0,132,430,1". It was taken for a span in the hidden copy. It
+  was not: it had a box, 430 by 1 px, and a probe of the live page found no
+  such span under either copy, and none added or removed across a round trip
+  from 1440 px to 779 and back. It was WebShot's own text layer for the
+  chart's recognized text (`OCR_TEXT_DECLARATIONS`: absolute, `left: 0;
+  right: 0`, 0.5px text), inserted after the chart's `<svg>`, and the chart,
+  drawn again for the narrow window, took it away with its old children. A
+  synthetic page whose chart draws itself again on resize gives the same
+  warning on master (`span, removed from 0,2,430,1`). `LAYOUT_MOVED_SCRIPT` now
+  passes over WebShot's layers, which are out of flow and drawn at 1% alpha,
+  and puts one the page took away back where it was before the measuring
+  print, so that print holds the text the render did. `RECORD_LAYOUT_SCRIPT`,
+  or the marking where no round trip ran, notes where each layer was. One
+  whose box went with it cannot be put back, and the check then says so by
+  name, rather than failing on `_changed_text` a step later with a count of
+  characters.
+- The hidden-element rule alone would not have answered the chart: its layer
+  had a box.
+- **Fixtures.** Inline pages in `tests/test_round_trip.py` for each kind of
+  change that is passed over and each that still counts;
+  `tests/fixtures/covering_rebuilt_chart_page.html` (OCR, so skipped without
+  Tesseract) and an inline chart in `tests/test_covered_text.py`, whose layer
+  is put back when the chart's children go, and named when its box goes too.
+
+### P157-4 — OCR labels of pictures side by side read into each other
+
+- **Seen.** Two logos in one row gave a text layer reading "Text recognized
+  within visual asset asset-012:" and on the next line "asset-013:" followed
+  by the first logo's word.
+- **Cause.** Each layer is `position: absolute; left: 0; right: 0` at its
+  static top. Pictures on one line share the line's top, and every
+  absolutely positioned child of a flex or grid box takes the box's start as
+  its static position, whatever row its picture is in. So the layers lay
+  exactly over each other. poppler dropped the duplicate glyphs of their
+  shared prefix and dealt out the rest; PDFium read "ext recognized within
+  visual asset asset-002: BRA ext recognized … CHARLIE ALPHAVO" for three
+  logos in a flex row.
+- **Fix.** The harvest inserts each layer, and where its box would lie over
+  another layer's in the same tree, or within a pixel of it, appends its text
+  to that layer as the next sentence and removes its own. A flex or grid
+  box's static position is the same at every width, and pictures that do not
+  share a line at the harvest's width share none at the narrower width the
+  page prints at, so a join decided at the harvest holds in the print. No
+  golden case has two layers, so none moved.
+- **Fixture.** `tests/fixtures/ocr_logo_row_page.html` in
+  `tests/test_ocr_layer.py`, with an engine that reads each asset's own word.
+  The control lays the three layers out again, one after each logo, as master
+  did, and requires PDFium's reading of them to break.
+- **Not done here.** In the same capture a decorative picture that lay over a
+  quotation was read as the quotation's first words. That is OCR reading the
+  page text a picture's screenshot holds, not where its label goes. Keeping
+  small pictures' readings out of the text layer is another change's work, so
+  no size filter is built here.
+
+### P157-5 — what this does not cover
+
+- A page script's exception in a DOM method WebShot calls outside the bundle
+  stage is still exit 5. The frame reads it makes are all guarded; the stages
+  that move or clone the page's own nodes insert no frames.
+- A style sheet that reads a hidden element's inline `style` attribute to
+  draw something else is not seen by the round trip.
+- A text layer that two pictures share only at the printed width, and one
+  whose box the page replaced with its picture.
+## P156 — a masthead clean mode removed, a line squeezed beside floats, and a line cut at a page break (2026-12-04)
+
+One capture session's public pages, on master at 8ca7c2a1, gave three
+findings in the print: a forecasting essay whose clean capture began at its
+first paragraph, with no title, authors or date; a writing guide whose
+paragraph after a citation widget printed its first word a letter to a line;
+and a page built with a site builder that printed a list item cut in half at
+a page break, and twice in the text layer. All three are fixed in clean mode,
+and the last two are named in faithful mode. Every fixture is invented; the
+sites are described, not named.
+
+### P156-1 — a masthead `<nav>` held the page's only `<h1>`
+
+The essay's site sets its masthead as a `<nav>`: it holds the page's only
+`<h1>`, linked to the home page, a `<nav>` of site links, the five authors in
+an `<h2>`, and a second column with the date and the links to the PDF and the
+audio. Clean mode's `nav` rule hid the masthead. The PDF began at the first
+paragraph, 47 pages; `content.md` had no `<h1>`; and the log said only
+"Removed 3 non-document element(s)". The page declares no author in its
+markup, so `discovered_metadata.author` was empty too. `--mode faithful` kept
+the masthead but also left the page's 13 `<details>` closed, nearly half of
+the bundle's text.
+
+P132-1 is the rule that let this happen. It keeps a rule-matched element
+that holds a visible `<h1>` only when that element also holds more than half
+of the text the page would print, and it removes a site header whose `<h1>`
+is the site's name on purpose: the blog in P132-1's fixture prints its own
+article `<h1>` beside it. The masthead here holds a few dozen letters of a
+page of 15,000 words, so it was weighed as that site header. What tells the
+two apart is whether the page keeps a title at all: the blog prints its
+article's `<h1>`, the essay printed none. The finding called this the same
+as an earlier one, P132-2, a class word that matched the wrapper around an
+article; that report asked for this too, and P132-1 built its "most of the
+text" half.
+
+**The fix** (`capture/prepare.hide_noise`). Two more elements the rules match
+are kept, with every element they match around them:
+
+- **The page's title.** When no visible `<h1>` would print once the chrome is
+  hidden, what holds the page's first visible `<h1>` is kept. That is the
+  heading the headings check calls the page's title (P123-5). P132-1's site
+  header is still removed, since the article's own `<h1>` prints. "The page's
+  first visible `<h1>`" alone, which the finding offered, would have kept that
+  site header too. A rule-matched element inside the kept one is still
+  removed: the masthead's menu goes, and the title, authors and date stay.
+- **The byline.** An element the header or navigation rules match
+  (`BYLINE_RULES`: `nav`, `body > header`, `[role='navigation']`) that holds
+  an author the page declares (`DiscoveredMetadata.declared_names`, compared
+  as letters and digits run together) whom the print would show nowhere else,
+  and that lies between the title that prints and the first text after it
+  that no rule matches. The footer, the sidebars and the comments name an
+  author for other reasons, a copyright line, a biography, a reply, and are
+  not asked. A site header before the title is not a byline either, though
+  it holds the publisher's name, which a page often declares as its author.
+
+What was kept, and why, is in the log: "Kept 1 element(s) clean mode would
+have removed as page chrome, because each is the page's content, its title
+or its byline: nav.masthead (matched by nav: it holds the page's title, its
+first visible <h1>, and no other <h1> would print)", for the fixture. Clean
+mode's rules no longer remove the page's only title, so no such removal is
+left to warn about. A fixed box or an interstitial that covers a title is
+still hidden, and named by its own warning (P123-6, P113-4).
+
+The live essay on this branch: 48 pages, beginning with its title, the date,
+the links and the five authors, the menu removed, and the title as the
+bundle's first heading. The text layer reads the date and the authors at the
+foot of the first page's text, where the page's grid paints them.
+
+Not measured on a capture: the byline rule. No page in the session set its
+authors in a header or a navigation element apart from its title; the
+essay's are in the masthead the title rule keeps. The rule is held by tests
+of the shapes it must keep and must leave, and a page it gets wrong prints
+one more line of its header, the authors among it.
+
+Held by `tests/test_noise_rules.py` and
+`tests/fixtures/noise_masthead_title_page.html`. On master the fixture prints
+from its first paragraph, with neither the title, the authors nor the date.
+
+### P156-2 — a paragraph began in the strip floats left beside it
+
+Both of the writing guide's pages print a citation service's widget, which
+the site writes into its articles, and the paragraph after it printed its
+first three letters down the right edge, one to a line, and the rest of the
+word below. The text layer read the word in four pieces, so a search for it
+misses. No warning.
+
+The finding put it down to a full-width float, the widget's heading column
+at 720 px in a 720 px column. Measured at the paper's width in a plain
+browser, that float is not it. The widget's own stylesheet floats its columns
+as a grid framework does, but its rows have no clearfix, so the floats hang
+below the widget's box. The first row's full-width float leaves no room
+beside it, and Chromium sets no line there. The rows under it do: three
+floats of 25%, 50% and 25% of a form that the widget's padding keeps 15 px in
+from the column's edges, and a footer row of two halves. The paragraph's
+first lines sat in the 15 px strip at the right of the column, and under the
+site's `overflow-wrap: break-word` Chromium set a letter to each line there.
+The same happens at a 1,280 px window. Clearing floats at 95% of their
+container's width, the finding's first remedy, would have cleared the first
+row alone and left the paragraph where it was.
+
+**The fix** (`render/flow.py`). In clean mode, in the layout at the paper's
+width that `release_wide_boxes` makes (P123-3), so it costs no round trip of
+its own (P145), each text's lines are measured against the floats beside
+them. A line box runs from the outer edge of the left floats beside it to
+that of the right ones, inside its block's content box; a line counts when
+that band is narrower than two ems of its text (`SQUEEZED_LINE_EMS`, about
+three letters: the band measured was 0.8 em), the line sits in it, and a
+float, not the block's own edge, bounds it. Its block is cleared below the
+floats (`clear: both`, the `data-webshot-cleared` mark), the page is measured
+again, and the mark stays only where it freed the block's lines. A block
+that holds the float itself, which `clear` cannot reach, or a flex item,
+which `clear` does not move, is left as it was.
+
+After the render, the clipping check measures the same in its layout at the
+printed width, in either mode (`find_clipped_text`, as P135-5's columns are),
+and a block still squeezed is a warning naming it, the float, the band and
+what the text layer reads there. Faithful mode prints what the page sets, so
+every one is named there, with `--mode clean` offered.
+
+Left alone: a float the page means to wrap around (a picture over a third of
+the column), the text inside a float, a block narrower than two ems by
+itself, and a floated menu's item beside the next, whose float only touches
+its box.
+
+The live page on this branch reads the paragraph whole, and the log says
+that one block was cleared below the widget's two floats that bounded it.
+
+Not covered: a frame's document and an open shadow root's text, which the
+measurement does not enter; and text that is not letters or digits.
+
+Held by `tests/test_print_flow.py` and `tests/fixtures/float_squeeze_page.html`,
+the widget's shape with invented text. On master its text layer reads
+"S\nQ\nUEEZEDWORDSENTINEL", in clean and faithful mode alike.
+
+### P156-3 — a line cut at a page break, and read twice
+
+The site builder's page printed a numbered list item cut in half: its top
+half at the foot of page 6 and its bottom half at the head of page 7. The
+text layer held the item on both pages, once without its full stop.
+
+The list sits in two of the site builder's tiles, each an `inline-block` as
+wide as the column, 1,171 px and 219 px tall at the paper's width, where a
+Letter page at the default margin and scale holds 1,045 px. Chromium cannot
+break an inline box between pages. A tile taller than a page is laid out
+whole and cut at each page's edge, wherever a line falls. The PDF keeps every
+glyph whose box reaches into the page, so a line cut near its middle is in
+both pages' text, and one cut near its foot leaves its descenders on the next
+page.
+
+Measured, 120 lines of text in 18 wrappers printed on Letter: an
+`inline-block`, `inline-flex`, `inline-grid` and `inline-table` box, and one
+with `contain: size`, each printed a line cut in two. A plain block,
+`flow-root`, `overflow: hidden`, `auto` and `clip`, a flex column, `contain:
+layout`, a transform, an absolutely placed box, a table cell and `columns: 1`
+broke between lines.
+
+**The fix** (`render/flow.py`). In the same layout at the paper's width, an
+`inline-block`, `inline-flex`, `inline-grid` or `inline-table` box taller
+than a page (`long_tables.printable_height_px`) that holds text and fills its
+line, its margin box spanning its container's content box, is made the block
+it looks like: `flow-root`, `flex`, `grid` or `table` (the
+`data-webshot-unsliced` mark). `flow-root` keeps what an `inline-block` is
+inside, a formatting context of its own that holds its floats and keeps its
+children's margins in, and as a block that fills its line it is laid out at
+the same width. What moves is the few pixels of line an inline box sits on,
+and whether its own margins collapse with its neighbours'. A tall box that
+shares its line, one of two columns side by side, is left: as a block it
+would stack. After the render, the clipping check names each inline box
+still taller than the printed page, in either mode.
+
+The live page on this branch: three tiles let break (3,204 px, 3,204 px and
+1,171 px), 6 pages where it printed 7, and the list item read once.
+
+Not covered: a box sharing its line, which is named; a box whose `contain`
+holds `size` or `strict`, which no display makes breakable and which is
+named (P156-4); a block-level box with that containment, which is not
+named; a frame's document; and pictures, which Chromium cuts the same way and which
+hold no text to read twice. An earlier news card printed cut in half was not
+measured again, so whether it was this is not known.
+
+Held by `tests/test_print_flow.py` and `tests/fixtures/sliced_tile_page.html`,
+a tile of 120 numbered items in tall, tight lines. On master its text layer
+holds "g", the descender of a cut line, at the head of a page, and a line
+read twice, once cut ("98 Po t 098 of the ledge"); faithful mode still does,
+and names the tile. In the Linux runner's image (arm64), faithful mode reads
+the same line whole twice ("98 Port 098 of the ledger").
+
+The test first counted every three-digit number in the text layer, and
+failed on Linux CI with the fix working. The fixture's list markers from
+"100." on ran past the page's left edge at 2rem of padding, so the edge cut
+their first digit, and Nimbus Sans, which stands in for Helvetica there,
+sets "111." narrow enough to fit: its marker was read as 111, and so was its
+text. The fixture now gives the markers 3em, keeps each item to one short
+line in any platform's fonts, and the test counts an item by its own text
+("Port 098"), takes a cut marker for a fragment, and names any number read
+twice with its lines and what the capture did to the tile.
+
+### P156-4 — the review of #432: an unread check, a box no display breaks, and each box's reason
+
+The review of #432 found three places where the new checks said less, or
+other, than they measured.
+
+- **A check that could not run read as a clean page.** When the script that
+  measures squeezed and cut text failed after the render, the failure went
+  to the debug log and the warnings held nothing, as for a page with nothing
+  broken. It is now `PrintClipping.flow_unread`, set as `columns_unread` is
+  for the same reasons (no fixed window, no printed width, a layout or a
+  script that failed), and a warning of its own: "WebShot could not check
+  whether the PDF prints text a letter or two to a line beside a float, or
+  cuts an inline box taller than a page at each page's edge: …".
+- **A size-contained box was marked as let break.** Measured, 120 lines on
+  Letter: a `flow-root` with `contain: size` or `contain: strict` cut a line
+  as the inline box did, and one with `contain: inline-size` broke between
+  lines. Clean mode marked such an `inline-block` all the same, logged it as
+  let break, and, its display no longer inline, the check after the render
+  passed over it. It is now answered as `sized`, never marked, and named.
+- **The clean-mode warning gave every box the first one's reason**, "shares
+  its line", whatever was measured. Each box named now has its own: one that
+  shares its line would stack as a block; one whose `contain` holds `size` is
+  cut in any display; and one that fills its line, in clean mode, was not
+  made a block or was put back, as when the page rebuilds it during the round
+  trip or it grows past a page after it was measured. In faithful mode that
+  one is offered `--mode clean`.
+
+Held by `tests/test_print_flow.py`: the measuring script made to throw in a
+capture, size-contained boxes left unmarked beside one with `contain:
+inline-size` that is marked, and each reason in both modes.
