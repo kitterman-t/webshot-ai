@@ -35,6 +35,7 @@ from tools.golden.harness import (
     environment_drift,
     environment_summary,
     manifest_digest_failures,
+    ocr_reading_failures,
     profile_for,
     read_snapshot,
     run_case,
@@ -123,6 +124,7 @@ def main(argv: list[str] | None = None) -> int:
                 *chunk_pointer_failures(run),
                 *manifest_digest_failures(run),
                 *asset_digest_failures(run),
+                *ocr_reading_failures(run),
             ]
             problems = [problem for problem in problems if problem]
             expected = comparable(expected, profile, ocr_pdf_text=case.ocr_pdf_text)
@@ -139,9 +141,16 @@ def main(argv: list[str] | None = None) -> int:
     if failures:
         print(f"\n{len(failures)} of {len(cases)} case(s) differ from the goldens.")
         if profile == "portable":
+            # What the profile masks, not a verdict on what it does not: this
+            # line once called a newer Tesseract's TSV confidences "real
+            # output changes" because the profile had never masked them
+            # (docs/09 P154).
             print(
-                "Profile was portable: OCR text and browser versions were already "
-                "excluded, so these differences are real output changes."
+                "Profile was portable: the OCR output and browser versions it "
+                "knows to mask were excluded. A difference left is an output "
+                "change, or a value from the OCR engine or browser that the "
+                "profile does not yet mask; read it line by line before deciding "
+                "which."
             )
         return 1
     print(f"\nAll {len(cases)} case(s) match the recorded goldens ({profile} profile).")

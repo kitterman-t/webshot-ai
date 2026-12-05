@@ -83,5 +83,15 @@
   "failed_requests": [],
   "warnings": [],
   "manifest_sha256": "<not compared>",
-  "exit_code": 0
+  "exit_code": 0,
+  "removed_elements": [
+    {
+      "name": "footer",
+      "reason": "noise",
+      "rule": "body > footer",
+      "words": 5,
+      "link_words": 0,
+      "frames": 0
+    }
+  ]
 }

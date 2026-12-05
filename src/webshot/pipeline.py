@@ -122,6 +122,13 @@ from .capture.prepare import (
     text_wait_bound,
     wait_for_rendered_text,
 )
+from .capture.removals import (
+    measure_removals,
+    removals_failure_message,
+    removed_elements_message,
+    removed_text_warning,
+    settle_removals,
+)
 from .capture.session import CrashWatch, launch_context
 from .capture.watch_page import WATCH_PAGE_NOISE, is_watch_page, watch_page_note
 from .config import CaptureOptions, CaptureResult
@@ -782,12 +789,10 @@ async def capture_open_page(
         if selector:
             await isolate_content(page, selector)
 
-        hidden = 0
         # In both modes: a consent dialog is the session asking, not the page,
         # and it prints over the page's text (docs/04-spec.md §5 item 5,
         # docs/09 P79).
         consent = await hide_consent_dialogs(page)
-        hidden += consent.hidden
         if consent.shown:
             warnings.append(consent_dialogs_message(consent.shown))
         if options.mode == "clean":
@@ -795,20 +800,26 @@ async def capture_open_page(
             # the content region, or what holds it, is wrong about it (docs/09
             # P132-1).
             noise_removal = await hide_noise(page, noise, noise_words)
-            hidden += noise_removal.hidden
             kept_noise = kept_noise_message(noise_removal)
             if kept_noise:
                 LOGGER.info(kept_noise)
             overlays = await hide_obstructive_overlays(page)
-            hidden += overlays.hidden
             if overlays.covering:
                 warnings.append(interstitials_message(overlays.covering))
-        hidden += await hide_elements(page, options.exclude_selectors, "exclude")
+        await hide_elements(page, options.exclude_selectors, "exclude")
+        # Each box as a reader saw it, before a stylesheet hides it (the
+        # --exclude sheet below is the first), and named once the print has
+        # decided which of them it shows anyway (docs/09 P146-1). The count
+        # alone said nothing of a blog post's comments.
+        measured_removals = await measure_removals(
+            page,
+            noise_selectors=noise,
+            noise_words=noise_words,
+            exclude=options.exclude_selectors,
+        )
         late = await keep_excluded_hidden(page, options.exclude_selectors)
         if late:
             warnings.append(late)
-        if hidden:
-            LOGGER.info("Removed %d non-document element(s).", hidden)
 
         # After everything the capture hides, which is not the page keeping
         # it closed, and before the release, the snapshot and every print, so
@@ -908,6 +919,16 @@ async def capture_open_page(
             # The headings were read while the marks were on: those the boxes
             # held print now, and are checked as the others are (P123-5).
             shown = await unmarked_since(page, shown)
+        removals = await settle_removals(measured_removals)
+        removed_line = removed_elements_message(removals)
+        if removed_line:
+            LOGGER.info(removed_line)
+        for message in (
+            removed_text_warning(removals),
+            removals_failure_message(removals),
+        ):
+            if message:
+                warnings.append(message)
         # A box wider than the printed page, capped in clean mode where that
         # keeps more of its text on the page (docs/09 P123-3). At the printed
         # width and before the bundle, for the reason the tables below are;
@@ -1591,6 +1612,7 @@ async def capture_open_page(
             manifest_sha256=_manifest_checksum(ai_final_directory)
             if ai_result
             else None,
+            removed=None if removals.failure else removals.boxes,
         )
         if strict_failure:
             raise PdfValidationError(strict_failure, result=result)

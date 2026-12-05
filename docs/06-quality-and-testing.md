@@ -76,6 +76,14 @@ and per-format office fixtures (docx/pptx/xlsx/epub/zip) for the
   page count and order stay compared, the words stay proven by sentinels. The
   appendix's page count is masked for the same reason (Chromium paginates it
   from recognized text); the page-count invariant is asserted in code instead.
+- **The protected path's published reading (docs/09 P154):** the bundle's
+  `ocr/page-NNN.tsv` files are Tesseract's own output, and a newer Tesseract
+  rewrites their confidence column. The portable profile keeps each TSV's
+  header and masks every row below it, and masks each OCR chunk's text and
+  `ocr_confidence`. `ocr_reading_failures` asserts on both profiles that
+  `content.json`'s words, text, confidence and word count are what the TSV
+  says, that each chunk's confidence and lines are its page's, and that the
+  manifest's counts are the pages' sums.
 - **Structural assertions, not recorded values (added in Phase 1):** each case
   declares whether its PDF must be tagged (`StructTreeRoot` + `MarkInfo`) and
   bookmarked, and both `check.py` and `record.py` verify it against the produced

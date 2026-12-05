@@ -24524,3 +24524,332 @@ holds whatever the machine's load:
 - A class dropped again, and a byline replaced by one with a new id, are the
   page put back. A spacer kept, text changed in place, and a byline replaced
   by one of another class are named.
+
+## P146 — clean mode named what it removed only by a count, and an invisible captcha badge read as text cut off (2026-12-04)
+
+A capture on 2026-12-04 of a public class-showcase blog post on Blogger, a
+post with two reader comments, was made in both modes. The evidence is that
+capture's own record under `output/` (gitignored). Every test input here is
+invented.
+
+### P146-1 — "Removed 2 non-document element(s)" was all the log said
+
+In clean mode the comments were gone from the PDF and every text surface of
+the bundle, and the log said `INFO: Removed 2 non-document element(s).`
+Faithful mode kept them. The two boxes were Blogger's `div.comments`, matched
+by the `.comments` rule, and `div.viewitem-panel`, taken for an overlay by the
+size rule, whose mark the post's print stylesheet took off again (P128). Both
+runs also reported one failed request, Blogger's comment-form frame, so that
+warning was not what told a reader the comments were missing: nothing was.
+
+The rules are not changed. `#comments` is chrome so that a comment feed that
+never ends does not hold the lazy-load pass to `--max-scrolls` (P23-8, a video
+watch page), and a feed holding no `<h1>` is removed even where it outweighs
+the article, which `tests/test_noise_rules.py` holds (P132-1). What changes is
+that a removal is never silent:
+
+- **Measured where it is marked** (`capture/removals.py`), after the four
+  rules counted as removals (consent, clean mode's furniture and overlays,
+  `--exclude`) and before any stylesheet hides a box, `--exclude`'s own sheet
+  included: the words each box showed as a reader saw it (runs of letters and
+  digits in visible text), those inside a link, and the frames it held.
+- **Named once the print has decided** what it shows: after `unmark_shown`,
+  only the boxes still marked, the outermost of them. Where a content region
+  was chosen, only the boxes inside it: what lies beside it was left out by
+  the choice, clean mode's rules mark it again as `noise`, and the count this
+  replaces skipped it too. Every golden case gives the same count as before.
+- **The log** names each box with its rule and words, the most words first,
+  eight at most, and counts the rest. **The `--report`** lists every one as
+  `removed_elements` (`RemovedElement`: name, reason, rule, words,
+  link_words, frames): an additive, optional field, so schema v2 stands
+  (P8-62). It is null where nothing was measured: a failed run, the protected
+  viewer, and a page whose removals could not be read, which is a warning,
+  not an empty list.
+- **A warning** names each box clean mode removed as furniture or an overlay
+  that showed 50 or more words outside links: the PDF and the bundle lack
+  text the page showed. A paragraph: a site's navigation, its footer's links
+  and a share bar are links; the two comments held 500 words outside them.
+  The corpus's largest removal is a newsletter sign-up of 48 words
+  (`clamped_noise.html`) and stays a log line; a sign-up box with a longer
+  blurb would be a warning, which names it and costs a line. A consent
+  dialog has its own warning, and `--exclude` is the user's choice, so
+  neither is warned about here.
+
+A box's frames are counted, not read: a comment thread held in a frame from
+another origin (Disqus) adds no words, and the log says how many frames the
+box held. Words are counted in the document's tree, so a box whose text is in
+an open shadow root counts none of it.
+
+Re-captured on this branch, the post's clean log says `Removed 1
+non-document element(s): div.comments (matched by .comments: 520 words, 20 in
+links, 1 frame).`, the panel is not named because it printed, and the
+manifest warns that `div.comments` held 500 words outside links.
+
+**The golden corpus moved, and only here.** Twelve `stderr.txt` files name
+the boxes in the line that counted them, with the count unchanged, and 24
+`report.json` files gain `removed_elements` (`[]` where nothing was removed;
+the cookie notice, navigation, footer and header of `professional_page.html`;
+the `--exclude table` of the auto-selector case). The corpus was recorded on
+Chromium 153 and Playwright 1.63 and was re-recorded here on 159 and 1.65.2,
+so only those two kinds of file were kept: every other file the recording
+moved (the PDF producer string, the OCRmyPDF version, two cases' raster
+digests, `environment.json`) is the machine, which the portable profile
+masks, and was restored from master.
+
+### P146-2 — an invisible reCAPTCHA badge was text cut off
+
+Faithful mode warned `Text runs off the printed page: 2 element(s) … (in
+div.rc-anchor.rc-anchor-invisible.rc-anchor-light in iframe[title="reCAPTCHA"])`.
+The badge is in the comment form's frame. An invisible reCAPTCHA's script
+fixes its badge to the window's corner with most of it past the right edge,
+and slides it in on hover, so its words, the bot check's notice, always run
+past the printed page. The capture lost nothing of the post.
+
+The clipping check now passes over a frame whose address is Google's
+reCAPTCHA anchor with `size=invisible` (`INVISIBLE_RECAPTCHA` in
+`render/clipping.py`, on `google.com` or `recaptcha.net`, `api2` or
+`enterprise`). The "I'm not a robot" box is placed in the page, and a cut
+there is still counted. Re-captured, the faithful log has no clipping
+warning, and the anchor frame was there and matched.
+
+### P146-3 — the tests
+
+`tests/fixtures/removed/blog_post_comments.html` is the post as a Blogger
+theme lays one out: a navigation of three links, the post, and
+`div.comments` with two comments, 102 words of which 7 are link text.
+`tests/test_removed_elements.py`:
+
+- in clean mode the comments are not printed, the report lists the
+  navigation and the comments with their words, the log names both, the
+  comments first, and the one warning names the comments with 95 words
+  outside links and not the navigation;
+- in faithful mode the comments print and `removed_elements` is `[]`;
+- `--exclude .comments` lists the comments as `exclude` and warns nothing;
+- P128's panel, which the print shows, is not listed;
+- 49 words outside links are a log line and 50 a warning; a consent dialog
+  or an excluded box is never this warning, an overlay is; the log names
+  eight boxes and counts the rest; and removals that could not be read are a
+  warning, with no line and no list.
+
+`tests/test_frame_clipping.py` serves an anchor frame through a route, so no
+request leaves the machine, parked as the badge's script parks it: with
+`size=invisible` nothing is counted, and the same frame with `size=normal`
+is measured and named, so the test can fail.
+
+## P149 — the portable profile left a chunk's OCR confidence unmasked (2026-12-04)
+
+The golden corpus failed on webshot-ai's Dependabot bump of
+lxml-html-clean (0.4.5 to 0.4.7, webshot-ai#160) in one case,
+`protected-viewer`, and in three files: the `ocr_confidence` of each
+`primary_ocr` chunk in `chunks.jsonl` (95.96 recorded, 96.0 read; 96.19 and
+96.2 on page 2), the confidence of the word rows in both `ocr/page-00N.tsv`
+(page 1's first word 92.041115 recorded, 91.890808 read), whose words and
+boxes did not change, and the checksum and size the manifest gives each of
+those files. The job ran on a hosted macOS runner whose Tesseract had moved from 5.5.4, the
+last green master run's, to 5.5.5; the corpus was recorded on 5.5.3, so the
+check ran the portable profile. A re-run failed the same way. The bump
+carries two CVE fixes and the vulnerability scan is a required check, so
+every pull request in both repositories was blocked behind it.
+
+The portable profile says confidences become placeholders. It masked the
+manifest's `ocr_mean_confidence`, each asset's confidence and the one in a
+reading's marker (P20-4), but not a chunk's. `portable()` now masks each
+chunk's `ocr_confidence` too, line by line as `_normalize_chunks` masks a
+chunk's digest, and the manifest's record of the file is recomputed from the
+masked text as before. `strict` still compares it.
+
+That is the chunk's field alone. The TSV rows' confidences are still
+compared, so on Tesseract 5.5.5 the case still fails with this change, in
+both `ocr/page-00N.tsv` and the manifest's record of them: measured on
+webshot-ai's hosted runner (run 47449396103), not here, by the session that
+took the TSVs on. P154 masks a TSV's rows and checks the masked values
+against each other.
+
+`tests/test_golden.py::test_the_portable_profile_masks_a_chunks_ocr_confidence`
+holds both: a snapshot read at 95.96 and one read at 96.0 are equal under
+`portable` and differ under `strict`. Forced to the portable profile on this
+machine, the real `protected-viewer` case passes; that shows only that the
+mask changes nothing on this machine's Tesseract 5.5.3, the recording's, not
+that the case passes on 5.5.5. No golden moved.
+
+## P154 — a newer Tesseract's confidences failed the portable golden profile (2026-12-04)
+
+From 2026-12-04 every pull request on webshot-ai failed the required `golden
+corpus` check, first Dependabot's lxml-html-clean bump (webshot-ai#160, run
+47322647103). The hosted image (macos-26-arm64 20261130) installed Tesseract
+5.5.5 with `brew install tesseract`. The last green run, on 2026-12-01
+(46578884777), had 5.5.4, and the goldens were recorded with 5.5.3. The
+harness chose the portable profile, and 25 of 26 cases passed.
+`protected-viewer` failed on `bundle/chunks.jsonl`, `bundle/manifest.json` and
+both `bundle/ocr/page-*.tsv`, and `check.py` closed with "OCR text and browser
+versions were already excluded, so these differences are real output
+changes". They were not. It is the second time in two weeks that a
+recognizer value the profile did not know about held the check. P21-20 was
+the first.
+
+P149 (#421) masks each chunk's `ocr_confidence`. It describes the failure as
+that one field and the manifest's record of the file, but the same log also
+failed on both TSVs, and with P149's harness alone the 5.5.5 output still
+fails there (P154-4). This entry covers what P149 leaves: the TSVs, the
+chunk's reading, and checks for the values the profile masks. It builds on
+#421 and merges after it.
+
+### P154-1 — what 5.5.5 changed
+
+Measured on a throwaway branch of webshot-ai whose workflow ran the corpus on
+the same image and uploaded what each case produced (run 47449396103). That
+run failed the same way, so it measured the failing environment:
+
+- **In both TSVs the `conf` of every word row moved, and nothing else.** That is 104
+  rows on page 1 and 65 on page 2, each moved by between -1.09 and +1.82
+  points. The rows, the words, the boxes, the block, paragraph and line
+  numbers and the byte counts are all the same. Tesseract writes six
+  decimals, so a moved confidence keeps its length.
+- **So each page's confidence moved.** It is the mean of its words', and it
+  went from 95.96 to 96.0 and from 96.19 to 96.2 in `content.json` and in
+  each chunk's `ocr_confidence`. The manifest's `ocr_mean_confidence` went
+  from 96.07 to 96.1.
+- **The masked chunk lines are each a byte shorter** ("95.96" to "96.0",
+  "96.19" to "96.2"), which is the 496 to 494 bytes in the log. The number of
+  recognized lines did not change (14 and 11). The text layer, `content.md`
+  and `content.txt` are byte for byte the same.
+- **The manifest lines are a consequence.** The harness recomputes each
+  `files` record over the compared text, so the records for `chunks.jsonl`
+  and the two TSVs moved with those files.
+- **On the web path, 5.5.5 moved asset confidences too** (96.75 to 96.73, for
+  one). The profile already masks those, and every web case passed.
+
+### P154-2 — why the profile let them through
+
+The portable profile masks recognition output in the fields declared to hold
+it (`_visit_ocr_fields`), and elsewhere by replacing each recognized line of 8
+or more characters wherever it appears. Neither covered these values:
+
+- **The TSVs.** No declared field names them, and each word is a row of its
+  own, shorter than the lines the scrub looks for. So every column of every
+  row was compared on both profiles. 5.5.3 and 5.5.4 wrote them byte for
+  byte the same, so nothing failed until 5.5.5.
+- **A chunk's `ocr_confidence`.** The protected-viewer chunk has no `meta`,
+  and `_normalize_chunks` masks only `meta.sha256`. The same figure was masked
+  in `content.json` and the manifest, but not in the chunk. P149 masks it.
+- **A chunk's text, line by line only.** Inside a JSON string the reading's
+  newlines are escaped, so the whole reading never matched and each line
+  became a placeholder of its own. That kept the line count compared, and
+  the line count comes from Tesseract's layout analysis. It did not move in
+  5.5.5. `content.md` holds the reading unescaped, and there it became one
+  placeholder.
+- **The values the profile did mask were checked nowhere.** A page's words,
+  text, confidence and word count, and the manifest's counts, were masked on
+  portable and asserted on neither profile. A masked value that nothing
+  asserts is a value nothing checks (P7-13).
+- **`check.py`'s closing line** stated what the profile was meant to mask as
+  if it were what it does mask.
+
+### P154-3 — the fix
+
+- **The portable profile masks a published TSV's rows.** The header is kept
+  as written, since it is the format, so a changed column still fails. Every
+  row after it becomes one `<OCR-TSV-ROWS>`. Only the TSVs that
+  `content.json` names in `pages[].ocr.tsv` are masked, so a `.tsv` the user
+  captured stays compared.
+- **It masks each OCR chunk's text as one `<OCR-TEXT>`.** P149 masks its
+  confidence. The chunk's id, page and kind stay compared. The masker and
+  the assertion below read the kinds from one map, `VIEWER_OCR_CHUNK_KINDS`.
+  A chunk of a kind not in it keeps its reading compared line by line and
+  goes unchecked by the assertion until the kind is added.
+- **`ocr_reading_failures` checks every value the profile masks, on every
+  profile.** It reads each named TSV the way Tesseract writes it,
+  tab-separated and unquoted. It does not reuse the capture's parser, so it is a second
+  reading of the file. Then it requires:
+  - `content.json`'s words (text, confidence, box, line), word count, text
+    and confidence to be what that TSV says;
+  - each OCR chunk's `ocr_confidence` to be its reading's;
+  - each reading's chunks to carry its lines in order. A line longer than a
+    chunk may be cut into consecutive pieces.
+  - the manifest's `pages`, `chunks`, `ocr_words`,
+    `primary_ocr_text_characters`, `alternate_ocr_pages` and
+    `ocr_mean_confidence` to be the pages' sums.
+
+  A page that names no TSV, or names one the bundle lacks, fails.
+- **`check.py`'s closing line** now says the profile excluded what it knows to
+  mask, and that a difference left is an output change or a value it does not
+  yet mask.
+- **`strict` is unchanged** and still compares every byte.
+
+No golden was re-recorded.
+
+### P154-4 — the evidence
+
+- **The 5.5.5 run, replayed.** Its 26 snapshots, checked against the goldens
+  with this harness, differ in 0 cases on portable and in all 26 on strict.
+  On strict they fail on Skia's version and the raster digests, as on any
+  machine but the recording one, and on the TSVs and chunks.
+  `ocr_reading_failures` finds nothing in the 5.5.5 bundle.
+- **P149's harness alone is not enough.** With #421's `harness.py`, the same
+  26 snapshots still differ in `protected-viewer`, on both TSVs and on the
+  manifest's records of them.
+- **The same probe branch, with this harness** (run 47450696634, Tesseract
+  5.5.5): "All 26 case(s) match the recorded goldens (portable profile)",
+  and the harness's unit tests pass. The two runs' TSVs and chunks are byte
+  for byte the same, so 5.5.5 reads these pages the same way every time.
+- **A change WebShot makes still fails portable.** Six changes were planted
+  one at a time in `bundle/build.py`, and `protected-viewer` was run on
+  portable on this Mac (Tesseract 5.5.3):
+  - Four fail the comparison: a warning's wording in the manifest, the page
+    heading in `content.md`, the chunk kind written `primary-ocr`, and a TSV
+    header column renamed. The last two also fail `ocr_reading_failures`.
+  - Two change values the profile masks, and they fail
+    `ocr_reading_failures`: each chunk's `ocr_confidence` rounded to a whole
+    number ("ocr_confidence 96 is not its reading's (95.96)"), and each
+    page's `word_count` one short.
+
+### P154-5 — what this does not cover
+
+- **`pdf.json`'s page count on `protected-viewer`.** The transcript appendix
+  is paginated from recognized text. The manifest's `pdf.pages` is masked for
+  that reason, but the same count in `pdf.json`, and the length of its
+  `page_sizes`, is not. It did not move with 5.5.5 or with Chromium 159.
+  Before it can be masked, the harness has to assert the manifest's page
+  figures against the PDF.
+- **The manifest's `text_characters`** counts the transcript's own wording as
+  well. It is masked as before, and not derived here.
+- **An alternate reading** comes from a second pass whose TSV is not
+  published. Only its chunks are held to it.
+- **The web path.** An asset reading's line count inside `chunks.jsonl`, and a
+  recognized line shorter than 8 characters outside a declared field, are
+  still compared. Whether a reading falls under the doubtful threshold
+  changes `content.md`, and that is behaviour, so it is not masked. None of
+  them moved with 5.5.5.
+- **A word that opens with a double quote.** The capture reads Tesseract's
+  TSV through `csv.DictReader`, which takes `"` as a quote character, so such
+  a word swallows the rows after it, up to a closing quote, into one word.
+  The assertion reads the TSV as Tesseract writes it, so a viewer bundle
+  holding such a word fails `ocr_reading_failures`. No corpus page has one.
+  This was found while writing the assertion, and the capture is not changed
+  here.
+
+### P154-6 — the tests
+
+`tests/fixtures/tesseract/protected-viewer-5.5.5/` holds the two TSVs and the
+chunks that 5.5.5 published for `protected-viewer`, as the run uploaded them.
+The fixture's text is the corpus's own. In `tests/test_golden.py`:
+
+- The fixture differs from the golden only in each word row's confidence and
+  each chunk's `ocr_confidence`.
+- Laid over the recorded golden, it passes portable and fails strict. Master's
+  harness fails it on the same four artifacts as CI, and #421's on three: both
+  TSVs and the manifest.
+- A synthetic one-page bundle has a nine-row TSV: a structural row of each
+  level, three words on two lines, and a blank word row. It reports nothing
+  when truthful. Planted wrong, `ocr_reading_failures` names each of these:
+  a chunk's confidence, the page's confidence, a word's confidence or box,
+  the word count, the text, a line dropped from a chunk, two lines joined, a
+  line added, a chunk on a page with no reading, an alternate chunk with no
+  alternate reading, no chunks, three manifest counts and a missing one, the
+  TSV header, a TSV that is missing or not named, and a row that does not
+  parse.
+- The same bundle read by a newer Tesseract (every confidence and one box
+  moved) passes portable and the assertion, and fails strict.
+- A `.tsv` that `content.json` does not name is not masked. A TSV column, a
+  chunk's id or kind, a manifest warning, the page segmentation mode, and a
+  missing TSV each still fail portable.

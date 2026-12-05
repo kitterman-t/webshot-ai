@@ -22,7 +22,10 @@ Two comparison profiles exist (docs/06-quality-and-testing.md):
     pixels and different words across versions, so a machine that differs from
     the recording environment checks structure rather than recognition output.
     OCR is still proven to work — by the per-case sentinel assertions, which
-    must be found in the recognized text on both profiles.
+    must be found in the recognized text on both profiles.  On the protected
+    path that includes the published Tesseract TSVs (every row after the
+    header) and each chunk's reading and confidence; what the bundle derives
+    from them is asserted by `ocr_reading_failures` instead (docs/09 P154).
 
 `check.py` picks the profile automatically from `environment.json` and says
 which one it used.
@@ -112,6 +115,37 @@ MASKED_RASTER_DIGEST = "<RASTER-SHA256>"
 #: The confidence in the line that opens recognized text on a reading surface
 #: (docs/09 P20-4). It is the recognizer's figure, masked as its words are.
 MASKED_OCR_CONFIDENCE = "<OCR-CONFIDENCE>"
+#: Every row of a published Tesseract TSV after its header. Each row is the
+#: recognizer's own: a word, its box, its confidence, and the layout numbers
+#: that place it, so Tesseract 5.5.5 rewrote the confidence column of both
+#: protected-viewer pages while reading every word the same (docs/09 P154).
+#: The header stays compared; `ocr_reading_failures` asserts what the bundle
+#: says the rows contain.
+MASKED_OCR_TSV_ROWS = "<OCR-TSV-ROWS>"
+#: The columns `tesseract … tsv` writes, in its order.
+TESSERACT_TSV_COLUMNS = (
+    "level",
+    "page_num",
+    "block_num",
+    "par_num",
+    "line_num",
+    "word_num",
+    "left",
+    "top",
+    "width",
+    "height",
+    "conf",
+    "text",
+)
+#: The protected-viewer chunk kinds, each with the reading it is cut from:
+#: `None` for the page's primary reading, the key under `ocr` otherwise. One
+#: map, two readers, as `_raster_records` is: the portable profile masks the
+#: reading of exactly these chunks, and `ocr_reading_failures` asserts
+#: exactly these against the page they name.
+VIEWER_OCR_CHUNK_KINDS: dict[str, str | None] = {
+    "primary_ocr": None,
+    "alternate_ocr": "alternate",
+}
 
 # Blanket text replacement of recognized words is a blunt instrument: a short
 # recognized line ("240", "Q1") also occurs inside byte counts, dimensions, and
@@ -839,6 +873,65 @@ def _mask_ocr_pdf_text(files: dict[str, str]) -> dict[str, str]:
     return result
 
 
+def _declared_ocr_tsvs(data: Any) -> list[str]:
+    """The bundle-relative TSVs a viewer `content.json` says its readings
+    came from. Declared, not found by suffix: a `.tsv` the user captured is
+    a source, not recognition output."""
+    if not isinstance(data, dict):
+        return []
+    declared = []
+    for page in data.get("pages") or []:
+        ocr = page.get("ocr") if isinstance(page, dict) else None
+        if isinstance(ocr, dict) and isinstance(ocr.get("tsv"), str):
+            declared.append(ocr["tsv"])
+    return declared
+
+
+def _mask_ocr_tsv(text: str) -> str:
+    """A Tesseract TSV with its header kept and every row after it masked.
+
+    The header is the format, so a changed column still fails; the rows are
+    the reading (docs/09 P154). A TSV with no row at all keeps that fact.
+    """
+    header, _, rows = text.partition("\n")
+    if not rows.strip():
+        return text
+    return f"{header}\n{MASKED_OCR_TSV_ROWS}\n"
+
+
+def _mask_ocr_chunks(text: str) -> str:
+    """Mask the reading of each protected-viewer OCR chunk, as one placeholder.
+
+    The fragment scrub replaces a reading line by line inside a JSON string,
+    so it kept the reading's line count, and that count is Tesseract's layout
+    analysis (docs/09 P154). `content.md` already showed the reading as one
+    placeholder. The chunk's confidence is `_mask_chunk_ocr_confidences`'
+    (P149); its id, page and kind stay compared, and `ocr_reading_failures`
+    asserts that its lines and confidence are the page's own. Split at `\\n`
+    only, as `_normalize_chunks` is, and a line that is not a chunk is left
+    alone.
+    """
+    lines = []
+    for line in text.split("\n"):
+        try:
+            record = json.loads(line) if line.strip() else None
+        except json.JSONDecodeError:
+            record = None
+        kind = record.get("kind") if isinstance(record, dict) else None
+        if not isinstance(record, dict) or not isinstance(kind, str):
+            lines.append(line)
+            continue
+        if kind not in VIEWER_OCR_CHUNK_KINDS:
+            lines.append(line)
+            continue
+        if not record.get("text"):
+            lines.append(line)
+            continue
+        record["text"] = "<OCR-TEXT>"
+        lines.append(json.dumps(record, ensure_ascii=False))
+    return "\n".join(lines)
+
+
 def _mask_ocr_engine_versions(text: str) -> str:
     return OCR_ENGINE_VERSION_RE.sub(r"\1 <VERSION>", text)
 
@@ -867,6 +960,32 @@ def _mask_doubtful_confidences(match: re.Match[str]) -> str:
     return f"{match.group(1)}{listed}{match.group(3)}"
 
 
+def _mask_chunk_ocr_confidences(text: str) -> str:
+    """`chunks.jsonl` with each record's `ocr_confidence` masked.
+
+    The protected viewer's chunks carry the recognizer's mean confidence for
+    their page. The profile says it masks confidences, and it masked the
+    manifest's mean and each asset's, but not this one: webshot-ai's hosted
+    macOS runner moved from Tesseract 5.5.4 to 5.5.5, page 1 read 96.0 where
+    the recording read 95.96, and a dependency bump there failed the golden
+    corpus with nothing else changed (docs/09 P149). Line by line and split
+    at `\\n` only, as `_normalize_chunks` is, and for the same reasons.
+    """
+    lines = []
+    for line in text.split("\n"):
+        try:
+            record = json.loads(line) if line.strip() else None
+        except json.JSONDecodeError:
+            lines.append(line)
+            continue
+        if not isinstance(record, dict) or record.get("ocr_confidence") is None:
+            lines.append(line)
+            continue
+        record["ocr_confidence"] = MASKED_FLOAT
+        lines.append(json.dumps(record, ensure_ascii=False))
+    return "\n".join(lines)
+
+
 def portable(files: dict[str, str], *, ocr_pdf_text: bool = False) -> dict[str, str]:
     """Reduce a snapshot to what is stable across Tesseract/Chromium versions.
 
@@ -881,12 +1000,22 @@ def portable(files: dict[str, str], *, ocr_pdf_text: bool = False) -> dict[str, 
     # mask their fields in the same walk, then re-serialize.
     files = dict(files)
     strings: list[str] = []
+    declared_tsvs: list[str] = []
     for name in _OCR_BEARING_ARTIFACTS:
         if name not in files:
             continue
         data = _load_json(files, name)
+        if name == "bundle/content.json":
+            declared_tsvs = _declared_ocr_tsvs(data)
         strings.extend(_visit_ocr_fields(data, mask=True, mask_raster_digests=True))
         files[name] = _dump(data)
+    # Structurally, before the fragment scrub: it cannot see a word that is a
+    # TSV row of its own, nor a confidence (docs/09 P154).
+    for relative in declared_tsvs:
+        if f"bundle/{relative}" in files:
+            files[f"bundle/{relative}"] = _mask_ocr_tsv(files[f"bundle/{relative}"])
+    if "bundle/chunks.jsonl" in files:
+        files["bundle/chunks.jsonl"] = _mask_ocr_chunks(files["bundle/chunks.jsonl"])
     fragments = sorted(
         {
             fragment
@@ -942,6 +1071,11 @@ def portable(files: dict[str, str], *, ocr_pdf_text: bool = False) -> dict[str, 
             if "ocr_mean_confidence" in counts:
                 counts["ocr_mean_confidence"] = MASKED_FLOAT
         result[name] = _dump(manifest)
+
+    if "bundle/chunks.jsonl" in result:
+        result["bundle/chunks.jsonl"] = _mask_chunk_ocr_confidences(
+            result["bundle/chunks.jsonl"]
+        )
 
     if "report.json" in result:
         report = _load_json(result, "report.json")
@@ -1155,6 +1289,288 @@ def manifest_digest_failures(run: RunArtifacts) -> list[str]:
         actual = hashlib.sha256(data).hexdigest()
         if pdf_record.get("sha256") not in (None, actual):
             problems.append("manifest's PDF sha256 does not describe the PDF")
+    return problems
+
+
+def _tsv_reading(text: str) -> tuple[dict[str, Any], list[str]]:
+    """What a Tesseract TSV says a page reads, by the TSV's own rules.
+
+    Tab-separated and unquoted, as Tesseract writes it. Deliberately not the
+    capture's own parser, so this is a second reading of the file rather than
+    the same code run twice: a word row is one whose `text` is not blank; a
+    word's confidence counts toward the page's when it is not negative; a
+    line is the words sharing page, block, paragraph and line numbers, in the
+    order Tesseract wrote them.
+    """
+    problems: list[str] = []
+    rows = text.split("\n")
+    header = tuple(rows[0].split("\t"))
+    if header != TESSERACT_TSV_COLUMNS:
+        return {}, [f"its header is {list(header)}, not Tesseract's"]
+    words: list[dict[str, Any]] = []
+    lines: dict[tuple[int, ...], list[str]] = {}
+    confidences: list[float] = []
+    for number, row in enumerate(rows[1:], start=2):
+        if not row:
+            continue
+        fields = row.split("\t")
+        if len(fields) != len(TESSERACT_TSV_COLUMNS):
+            problems.append(f"row {number} has {len(fields)} fields: {row!r}")
+            continue
+        record = dict(zip(TESSERACT_TSV_COLUMNS, fields, strict=True))
+        word = record["text"].strip()
+        if not word:
+            continue
+        try:
+            confidence = float(record["conf"])
+            numbers = {
+                key: int(record[key])
+                for key in TESSERACT_TSV_COLUMNS
+                if key not in ("conf", "text")
+            }
+        except ValueError:
+            problems.append(f"row {number} does not parse: {row!r}")
+            continue
+        words.append(
+            {
+                "text": word,
+                "confidence": confidence,
+                "bbox": [
+                    numbers["left"],
+                    numbers["top"],
+                    numbers["width"],
+                    numbers["height"],
+                ],
+                "line": [numbers["block_num"], numbers["par_num"], numbers["line_num"]],
+            }
+        )
+        key = tuple(
+            numbers[name] for name in ("page_num", "block_num", "par_num", "line_num")
+        )
+        lines.setdefault(key, []).append(word)
+        if confidence >= 0:
+            confidences.append(confidence)
+    reading = {
+        "text": "\n".join(" ".join(parts) for parts in lines.values()).strip(),
+        "confidence": round(sum(confidences) / len(confidences), 2)
+        if confidences
+        else None,
+        "word_count": len(words),
+        "words": words,
+    }
+    return reading, problems
+
+
+def _rejoined(pieces: list[str], lines: list[str]) -> str | None:
+    """Why `pieces` are not `lines` in order, or None when they are.
+
+    A chunk carries a reading's lines in order, and cuts a line longer than
+    its size into consecutive pieces, so consecutive pieces must rebuild
+    each line exactly and leave nothing over.
+    """
+    position = 0
+    for number, line in enumerate(lines, start=1):
+        built = ""
+        while len(built) < len(line) and position < len(pieces):
+            built += pieces[position]
+            position += 1
+        if built != line:
+            return f"line {number} reads {line!r}, and the chunks give {built!r}"
+    if position != len(pieces):
+        return f"the chunks carry {pieces[position]!r} after the reading's last line"
+    return None
+
+
+def ocr_reading_failures(run: RunArtifacts) -> list[str]:
+    """Every value a protected-viewer bundle derives from a reading must
+    follow from the TSV it names.
+
+    Asserted rather than compared, for the reason `chunk_digest_failures`
+    exists (P7-13). Each value here is a function of the Tesseract build, so
+    the portable profile masks it: the TSV rows and each chunk's reading and
+    confidence since 5.5.5 moved the TSV's confidence column, and with it
+    `ocr_confidence` 95.96 to 96.0, while reading the same words (docs/09
+    P154); a page's words, text, confidence and word count and the
+    manifest's counts from before that, with nothing checking them on either
+    profile. This holds them to their derivation on every profile and every
+    machine: content.json's words, text, confidence and count are what its
+    TSV says; each chunk's confidence is its reading's and its lines are the
+    reading's lines in order; the manifest's counts are the pages' sums.
+
+    An alternate reading comes from a second pass whose TSV is not published,
+    so only its chunks are held to it. The manifest's `text_characters`
+    counts the transcript's own boilerplate as well and is not derived here.
+    """
+    content_path = run.bundle / "content.json"
+    if not content_path.is_file():
+        return []
+    try:
+        content = json.loads(content_path.read_text("utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return [f"content.json could not be read: {exc}"]
+    pages = content.get("pages") if isinstance(content, dict) else None
+    if not isinstance(pages, list):
+        return []  # a web-path bundle: its readings are asset records
+
+    problems: list[str] = []
+    readings: dict[Any, dict[str, Any]] = {}
+    for index, page in enumerate(pages, start=1):
+        if not isinstance(page, dict):
+            problems.append(f"content.json page {index} is not a record")
+            continue
+        label = f"content.json page {page.get('page', index)}"
+        ocr = page.get("ocr")
+        if not isinstance(ocr, dict):
+            problems.append(f"{label} has no ocr record")
+            continue
+        readings[page.get("page")] = ocr
+        named = ocr.get("tsv")
+        if not named or not isinstance(named, str):
+            # A reading with nothing to verify it against is not a pass, and
+            # every value in it is one the portable profile masks.
+            problems.append(f"{label} names no TSV its reading came from")
+            continue
+        path = run.bundle / named
+        if not path.is_file():
+            problems.append(f"{label} names {named}, which is not in the bundle")
+            continue
+        derived, faults = _tsv_reading(path.read_text("utf-8"))
+        problems.extend(f"{named}: {fault}" for fault in faults)
+        if not derived:
+            continue
+        for key in ("word_count", "text", "confidence"):
+            if key not in ocr:
+                problems.append(f"{label} publishes no {key}")
+            elif ocr[key] != derived[key]:
+                problems.append(
+                    f"{label}: {key} {ocr[key]!r} is not what {named} says "
+                    f"({derived[key]!r})"
+                )
+        published = ocr.get("words")
+        if published != derived["words"]:
+            published = published if isinstance(published, list) else []
+            at = next(
+                (
+                    index
+                    for index, (one, other) in enumerate(
+                        zip(published, derived["words"], strict=False)
+                    )
+                    if one != other
+                ),
+                min(len(published), len(derived["words"])),
+            )
+            problems.append(
+                f"{label}: {len(published)} published words and {named}'s "
+                f"{len(derived['words'])} differ from word {at + 1}: "
+                f"{published[at] if at < len(published) else 'none'!r} vs "
+                f"{derived['words'][at] if at < len(derived['words']) else 'none'!r}"
+            )
+
+    problems.extend(_viewer_chunk_failures(run.bundle, readings))
+    problems.extend(_viewer_count_failures(run.bundle, pages))
+    return problems
+
+
+def _viewer_chunk_failures(
+    bundle: Path, readings: dict[Any, dict[str, Any]]
+) -> list[str]:
+    """Each OCR chunk's confidence is its reading's, and a reading's chunks
+    carry its lines in order; a reading with text has chunks."""
+    path = bundle / "chunks.jsonl"
+    if not path.is_file():
+        return ["content.json holds page readings, and there is no chunks.jsonl"]
+    problems: list[str] = []
+    pieces: dict[tuple[Any, str], list[str]] = {}
+    for number, line in enumerate(path.read_text("utf-8").split("\n"), start=1):
+        if not line.strip():
+            continue
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError as exc:
+            problems.append(f"chunks.jsonl line {number} is not JSON: {exc}")
+            continue
+        kind = record.get("kind") if isinstance(record, dict) else None
+        if not isinstance(kind, str) or kind not in VIEWER_OCR_CHUNK_KINDS:
+            continue
+        label = f"chunk {record.get('id', number)}"
+        ocr = readings.get(record.get("page"))
+        if ocr is None:
+            problems.append(
+                f"{label} names page {record.get('page')!r}, which content.json "
+                "holds no reading for"
+            )
+            continue
+        key = VIEWER_OCR_CHUNK_KINDS[kind]
+        source = ocr if key is None else ocr.get(key)
+        if not isinstance(source, dict):
+            problems.append(f"{label} is cut from a {key} reading the page lacks")
+            continue
+        if record.get("ocr_confidence") != source.get("confidence"):
+            problems.append(
+                f"{label}: ocr_confidence {record.get('ocr_confidence')!r} is not "
+                f"its reading's ({source.get('confidence')!r})"
+            )
+        if record.get("text"):
+            pieces.setdefault((record.get("page"), kind), []).extend(
+                str(record["text"]).split("\n")
+            )
+    for page, ocr in readings.items():
+        for kind, key in VIEWER_OCR_CHUNK_KINDS.items():
+            source = ocr if key is None else ocr.get(key)
+            text = source.get("text") if isinstance(source, dict) else None
+            lines = [part.strip() for part in (text or "").split("\n") if part.strip()]
+            found = pieces.get((page, kind), [])
+            if not lines and not found:
+                continue
+            why = _rejoined(found, lines)
+            if why:
+                problems.append(f"page {page}'s {kind} chunks: {why}")
+    return problems
+
+
+def _viewer_count_failures(bundle: Path, pages: list[Any]) -> list[str]:
+    """The manifest's content counts are the sums of what the pages hold."""
+    path = bundle / "manifest.json"
+    if not path.is_file():
+        return []  # `manifest_digest_failures` owns a missing manifest
+    try:
+        manifest = json.loads(path.read_text("utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return [f"manifest.json could not be read: {exc}"]
+    counts = manifest.get("content") if isinstance(manifest, dict) else None
+    if not isinstance(counts, dict):
+        return ["manifest.json has no content counts to check"]
+    ocrs = [
+        page["ocr"]
+        for page in pages
+        if isinstance(page, dict) and isinstance(page.get("ocr"), dict)
+    ]
+    confidences = [
+        ocr["confidence"] for ocr in ocrs if ocr.get("confidence") is not None
+    ]
+    chunks = bundle / "chunks.jsonl"
+    expected: dict[str, Any] = {
+        "pages": len(pages),
+        "ocr_words": sum(ocr.get("word_count") or 0 for ocr in ocrs),
+        "primary_ocr_text_characters": sum(len(ocr.get("text") or "") for ocr in ocrs),
+        "alternate_ocr_pages": sum(1 for ocr in ocrs if ocr.get("alternate")),
+        "ocr_mean_confidence": round(sum(confidences) / len(confidences), 2)
+        if confidences
+        else None,
+    }
+    if chunks.is_file():
+        expected["chunks"] = sum(
+            1 for line in chunks.read_text("utf-8").split("\n") if line.strip()
+        )
+    problems = []
+    for key, value in expected.items():
+        # Presence, not truthiness: a count of 0 is an answer.
+        if key not in counts:
+            problems.append(f"manifest content publishes no {key}")
+        elif counts[key] != value:
+            problems.append(
+                f"manifest content {key} is {counts[key]!r}; the pages give {value!r}"
+            )
     return problems
 
 

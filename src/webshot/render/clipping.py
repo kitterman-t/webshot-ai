@@ -776,6 +776,20 @@ RELEASED_BOXES_PAST_FRAME_SCRIPT = """() => {
 }"""
 
 
+#: An invisible reCAPTCHA's badge, by the address of Google's anchor frame
+#: (`size=invisible`). Its script places the badge mostly past the window's
+#: right edge on purpose, to slide it in on hover, so its words always run
+#: past the printed page: they are the bot check's notice ("protected by
+#: reCAPTCHA", "Privacy - Terms"), not the page's. Inside a blog's comment
+#: form it was the one "text runs off the printed page" warning of a capture
+#: that lost nothing (docs/09 P146-2). Only the invisible badge: the "I'm not
+#: a robot" box is placed in the page, and a cut there is a cut.
+INVISIBLE_RECAPTCHA = re.compile(
+    r"^https://(?:www\.)?(?:google\.com|recaptcha\.net)/recaptcha/"
+    r"(?:api2|enterprise)/anchor\?(?:[^#]*&)?size=invisible(?:[&#]|$)"
+)
+
+
 #: How far the frame's content box starts inside its element's border box: the
 #: border and the padding, which `bounding_box` does not include.
 FRAME_OFFSET_SCRIPT = """element => {
@@ -801,6 +815,8 @@ async def _measure_frames(page: AsyncPage, width: int) -> PrintClipping:
     unheld: list[str] = []
     page_scroll = float(await page.evaluate("() => scrollX"))
     for frame in page.frames[1:]:
+        if INVISIBLE_RECAPTCHA.match(frame.url):
+            continue
         placed = await printed_frame(frame)
         if placed is None:
             continue

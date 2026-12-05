@@ -87,5 +87,15 @@
     "Guidde playbook ExamplePlaybook0000001 times its last narration cue at 91.1s against a stated duration of 81.4s; the timings are reported as Guidde published them."
   ],
   "manifest_sha256": "<not compared>",
-  "exit_code": 0
+  "exit_code": 0,
+  "removed_elements": [
+    {
+      "name": "footer",
+      "reason": "noise",
+      "rule": "body > footer",
+      "words": 8,
+      "link_words": 0,
+      "frames": 0
+    }
+  ]
 }

@@ -86,5 +86,6 @@
     "asset-001 is a video. Its current visual frame was preserved; temporal and audio content require a source transcript or separate media processing."
   ],
   "manifest_sha256": "<not compared>",
-  "exit_code": 0
+  "exit_code": 0,
+  "removed_elements": []
 }

@@ -85,5 +85,15 @@
   "failed_requests": [],
   "warnings": [],
   "manifest_sha256": "<not compared>",
-  "exit_code": 0
+  "exit_code": 0,
+  "removed_elements": [
+    {
+      "name": "table",
+      "reason": "exclude",
+      "rule": "table",
+      "words": 21,
+      "link_words": 0,
+      "frames": 0
+    }
+  ]
 }

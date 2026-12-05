@@ -137,6 +137,46 @@
       "title": "PdfValidationRecord",
       "type": "object"
     },
+    "RemovedElement": {
+      "additionalProperties": false,
+      "description": "One box the capture removed as not the document (docs/09 P146-1).\n\nThe outermost boxes still left out once the print decided what it shows:\na consent dialog, clean mode's page furniture and overlays, and what\n`--exclude` named. The words are those the box showed as a reader saw the\npage, before any print stylesheet hid it.",
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "rule": {
+          "title": "Rule",
+          "type": "string"
+        },
+        "words": {
+          "title": "Words",
+          "type": "integer"
+        },
+        "link_words": {
+          "title": "Link Words",
+          "type": "integer"
+        },
+        "frames": {
+          "title": "Frames",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "reason",
+        "rule",
+        "words",
+        "link_words",
+        "frames"
+      ],
+      "title": "RemovedElement",
+      "type": "object"
+    },
     "ReportCounts": {
       "additionalProperties": false,
       "description": "`counts` — the spec §2.3 tally, normalized across both capture paths.\n\n`None` means \"this path does not produce that number\" rather than zero: the\nprotected-viewer bundle has pages and chunks but no links or tables, and a\n`--no-ai-bundle` run has no semantic counts at all.  Zero would read as a\nmeasurement, and measuring nothing is not the same as measuring none.",
@@ -769,6 +809,21 @@
     "exit_code": {
       "title": "Exit Code",
       "type": "integer"
+    },
+    "removed_elements": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/RemovedElement"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Removed Elements"
     },
     "error": {
       "title": "Error",

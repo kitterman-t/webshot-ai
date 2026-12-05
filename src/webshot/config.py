@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Literal
 
 from .errors import UsageError
 
-if TYPE_CHECKING:  # pragma: no cover - `DEFAULT_VIEWPORT`'s annotation only
+if TYPE_CHECKING:  # pragma: no cover - annotations only
     # Type-only, and deliberately so. Importing `playwright.async_api` for a
     # TypedDict cost 179 modules on every path that touches this module —
     # including `webshot --help`, which builds the parser from `PAPER_FORMATS`
@@ -30,6 +30,8 @@ if TYPE_CHECKING:  # pragma: no cover - `DEFAULT_VIEWPORT`'s annotation only
     # the bridge that actually drives Playwright; this is the annotation of a
     # dict literal, and `from __future__ import annotations` keeps it a string.
     from playwright.async_api import ViewportSize
+
+    from .capture.removals import RemovedBox
 
 #: How a capture authenticated. Derived from the options rather than stored,
 #: and defined here so the manifest and the QA report cannot answer it
@@ -391,6 +393,9 @@ class CaptureResult:
     #: The protected path's page-count invariant as measured, or None on the
     #: web path, which composes no appendix and so has nothing to reconcile.
     page_count_invariant: dict[str, int] | None = None
+    #: The boxes the capture removed as not the document, or None when they
+    #: were not measured (docs/09 P146-1).
+    removed: tuple[RemovedBox, ...] | None = None
 
 
 def validate_css_length(value: str) -> str:

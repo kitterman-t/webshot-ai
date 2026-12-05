@@ -17,6 +17,7 @@ from .bundle.manifest import (
     PageCountInvariant,
     PdfValidationRecord,
     QaReport,
+    RemovedElement,
     ReportCounts,
     ReportValidation,
     ResolvedOptions,
@@ -217,7 +218,25 @@ def build_qa_report(
         manifest_sha256=result.manifest_sha256,
         exit_code=exit_code,
         error=error,
+        removed_elements=removed_elements(result),
     )
+
+
+def removed_elements(result: CaptureResult) -> list[RemovedElement] | None:
+    """The boxes the capture removed, or None when they were not measured."""
+    if result.removed is None:
+        return None
+    return [
+        RemovedElement(
+            name=box.name,
+            reason=box.reason,
+            rule=box.rule,
+            words=box.words,
+            link_words=box.link_words,
+            frames=box.frames,
+        )
+        for box in result.removed
+    ]
 
 
 def build_failure_report(
