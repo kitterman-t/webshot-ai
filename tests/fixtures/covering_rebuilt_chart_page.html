@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A chart drawn again for each width</title>
+<!-- docs/09 P157-3. A chart that draws itself again whenever the window's
+     width changes, replacing every child of its box, and a fixed badge. The
+     visuals harvest reads the chart's words and adds its text layer after
+     the chart, inside the chart's box. The covered-text check's round trip to
+     the printed width made the chart draw itself again, which took the text
+     layer away with the old drawing, and the check said the page had moved
+     an element and could not measure. All of the text is invented. -->
+<style>
+  body { font: 16px/1.5 sans-serif; margin: 0; }
+  .badge { position: fixed; bottom: 10px; right: 10px; padding: 4px; background: #eee; }
+  main { padding: 2rem 1.25rem; max-width: 60rem; }
+  .chart { position: relative; width: 430px; height: 130px; }
+</style>
+</head>
+<body>
+<div class="badge">Tide office</div>
+<main>
+  <h1>Ferry crossings by season</h1>
+  <p>Before the chart: crossings rose through the spring and fell in the autumn.</p>
+  <div class="chart" id="chart"></div>
+  <p>After the chart: the winter timetable runs from November.</p>
+</main>
+<script>
+  const chart = document.getElementById('chart');
+  const draw = () => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('width', '430');
+    svg.setAttribute('height', '130');
+    svg.setAttribute('role', 'img');
+    svg.innerHTML = '<rect x="0" y="0" width="430" height="130" fill="#fff"/>'
+      + '<text x="20" y="80" font-size="40" font-family="sans-serif" fill="#000">Crossings 2026</text>';
+    chart.replaceChildren(svg);
+  };
+  draw();
+  let width = innerWidth;
+  addEventListener('resize', () => {
+    if (innerWidth === width) return;
+    width = innerWidth;
+    draw();
+  });
+</script>
+</body>
+</html>

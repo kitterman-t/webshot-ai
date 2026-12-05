@@ -1,0 +1,4 @@
+/* Unlayered: the page's `@layer reset` rule for `[hidden]` is `!important`
+   too, and an `!important` rule in a layer beats one outside every layer, so
+   this shows nothing (docs/09 P155-1). */
+[data-scope="accordion"][data-part="item-content"] { display: block !important; }

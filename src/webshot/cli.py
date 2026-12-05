@@ -208,7 +208,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--collapsed",
         choices=("open", "closed"),
         help=(
-            "open the closed <details>, accordion, collapse and read-more "
+            "open the closed <details>, accordion, tab, collapse and read-more "
             "regions of the page's content before printing (open), or print "
             "them as the page showed them (closed); default: open in clean "
             "mode, closed in faithful mode"
@@ -320,7 +320,9 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help=(
             "additional UTF-8 CSS file, applied after every stylesheet of the "
-            "page's own; it cannot use @import"
+            "page's own; it cannot use @import, and an !important rule the page "
+            "puts in a cascade layer (@layer) beats it unless yours is in the "
+            "same layer and at least as specific"
         ),
     )
     parser.add_argument("--user-agent", help="override Chromium's native user-agent")

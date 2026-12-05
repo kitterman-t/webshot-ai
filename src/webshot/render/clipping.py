@@ -52,7 +52,7 @@ import io
 import logging
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from playwright.async_api import Error as PlaywrightError
@@ -64,7 +64,8 @@ from pypdf.errors import PyPdfError
 from ..capture.headings import holds, words
 from ..config import CaptureOptions
 from .columns import COLUMN_TEXT_CHARACTERS, COLUMNS_SCRIPT, ColumnBlock, column_blocks
-from .long_tables import printable_width_px
+from .flow import Flow, measure_flow, reflow
+from .long_tables import printable_height_px, printable_width_px
 from .pdf import print_geometry
 from .round_trip import RoundTrip, at_width, unsettled_message
 
@@ -376,6 +377,12 @@ class PrintClipping:
     #: be read, when they could not.
     columns: tuple[ColumnBlock, ...] = ()
     columns_unread: str | None = None
+    #: The lines squeezed beside floats and the tall inline boxes cut at each
+    #: page's edge, read in the same layout (`render/flow.py`, docs/09 P156),
+    #: and why they could not be read, when they could not: an empty `flow`
+    #: then says nothing about the page.
+    flow: Flow = field(default_factory=Flow)
+    flow_unread: str | None = None
 
 
 def _first_line(exc: Exception) -> str:
@@ -520,6 +527,9 @@ class WideBoxes:
     #: A warning for each round trip to a narrower width that the page did
     #: not put itself back from (`round_trip.unsettled_message`, docs/09 P145).
     unsettled: tuple[str, ...] = ()
+    #: The blocks cleared below floats and the tall inline boxes let break,
+    #: in the same layout at the paper's width (`flow.reflow`, P156).
+    reflowed: Flow = field(default_factory=Flow)
 
 
 async def release_wide_boxes(page: AsyncPage, options: CaptureOptions) -> WideBoxes:
@@ -548,12 +558,18 @@ async def release_wide_boxes(page: AsyncPage, options: CaptureOptions) -> WideBo
     afterwards, because the bundle is extracted from this page next, and a
     page that rebuilt part of itself for the narrow window is given time to
     put it back (`round_trip.at_width`, docs/09 P145).
+
+    The layout at the paper's width also serves `flow.reflow`, first, which
+    clears a block squeezed beside floats and lets a tall inline box break
+    between pages (P156-2, P156-3): a round trip of its own would cost another
+    resize, and another chance of a page that does not put itself back.
     """
     viewport = page.viewport_size
     if viewport is None:
         return WideBoxes()
     nominal = printable_width_px(options)
     async with at_width(page, nominal) as gate_trip:
+        reflowed = await reflow(gate_trip, printable_height_px(options))
         gate = await gate_trip.evaluate(
             CLIPPED_TEXT_SCRIPT, [0, nominal, 0, nominal, EDGE_SLACK_PX]
         )
@@ -561,10 +577,10 @@ async def release_wide_boxes(page: AsyncPage, options: CaptureOptions) -> WideBo
         gate_trip, "at the paper's width", "to find lines cut at its edge"
     )
     if not gate["count"]:
-        return WideBoxes(unsettled=unsettled)
+        return WideBoxes(unsettled=unsettled, reflowed=reflowed)
     width = await printed_width(page, options)
     if width is None:
-        return WideBoxes(unsettled=unsettled)
+        return WideBoxes(unsettled=unsettled, reflowed=reflowed)
     async with at_width(page, width) as trip:
         found = await _cap_wide_boxes(trip, width)
     return WideBoxes(
@@ -572,6 +588,7 @@ async def release_wide_boxes(page: AsyncPage, options: CaptureOptions) -> WideBo
         width=width,
         unsettled=unsettled
         + _unsettled(trip, "at its printed width", "to cap boxes wider than the page"),
+        reflowed=reflowed,
     )
 
 
@@ -683,20 +700,19 @@ async def find_clipped_text(
     viewport = page.viewport_size
     if viewport is None:
         # A context without a fixed viewport cannot be narrowed and restored.
-        return PrintClipping(
-            width=None,
-            columns_unread="the window has no fixed size to lay the page out in",
-        )
+        unsized = "the window has no fixed size to lay the page out in"
+        return PrintClipping(width=None, columns_unread=unsized, flow_unread=unsized)
     if width is None:
         width = await printed_width(page, options)
     if width is None:
-        return PrintClipping(
-            width=None, columns_unread="the width the page prints at could not be read"
-        )
+        unknown = "the width the page prints at could not be read"
+        return PrintClipping(width=None, columns_unread=unknown, flow_unread=unknown)
     found: Mapping[str, Any] | None = None
     framed = PrintClipping(width=width)
     columns: tuple[ColumnBlock, ...] = ()
     columns_unread: str | None = None
+    flow = Flow()
+    flow_unread: str | None = None
     try:
         await page.set_viewport_size({"width": width, "height": viewport["height"]})
         try:
@@ -716,16 +732,33 @@ async def find_clipped_text(
             )
         except PlaywrightError as exc:
             columns_unread = f"the script that reads them failed: {_first_line(exc)}"
+        # So are the lines squeezed beside floats and the inline boxes taller
+        # than a page (P156-2, P156-3), against a page as tall as the paper's
+        # in this layout's pixels: a page laid out wider than the paper and
+        # scaled down to fit is taller in them by the same ratio.
+        try:
+            flow = await measure_flow(
+                page.evaluate,
+                printable_height_px(options) * width / printable_width_px(options),
+            )
+        except PlaywrightError as exc:
+            flow_unread = f"the script that reads them failed: {_first_line(exc)}"
     except PlaywrightError as exc:
         LOGGER.debug("Laying the page out at its printed width failed: %s", exc)
         found = None
-        columns_unread = (
+        columns_unread = flow_unread = (
             f"the page could not be laid out at its printed width: {_first_line(exc)}"
         )
     finally:
         await page.set_viewport_size(viewport)
     if found is None:
-        return PrintClipping(width=None, columns=columns, columns_unread=columns_unread)
+        return PrintClipping(
+            width=None,
+            columns=columns,
+            columns_unread=columns_unread,
+            flow=flow,
+            flow_unread=flow_unread,
+        )
     cuts = [*found["cuts"], *framed.cuts]
     # An element past the 500 the script describes is counted, uncleared.
     beyond = int(found["count"]) - len(found["cuts"]) + framed.beyond
@@ -748,6 +781,8 @@ async def find_clipped_text(
         unheld=framed.unheld,
         columns=columns,
         columns_unread=columns_unread,
+        flow=flow,
+        flow_unread=flow_unread,
     )
 
 

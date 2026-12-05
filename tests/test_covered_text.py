@@ -29,6 +29,7 @@ from pypdf import PdfReader
 
 from webshot.capture.prepare import EXCLUDE_SHEET_JS
 from webshot.cli import main
+from webshot.ocr.tesseract import tesseract_executable
 from webshot.render.covering import (
     INK_ATTRIBUTE,
     LAYOUT_MOVED_SCRIPT,
@@ -45,6 +46,7 @@ from webshot.render.covering import (
 from webshot.render.pdfium_bridge import Glyph, Ink, PageInk
 
 FIXTURE = Path(__file__).parent / "fixtures" / "covering_boxes_page.html"
+REBUILT_CHART = FIXTURE.with_name("covering_rebuilt_chart_page.html")
 
 BAR = (9, 9, 9)
 STICKY = (8, 8, 8)
@@ -549,7 +551,12 @@ def test_marking_takes_moves_nothing_and_restoring_leaves_the_page_as_it_was() -
         ("div.layered", "fixed", "div.layered kept color rgb(4, 5, 6)"),
         ("div.empty", "sticky", None),
     ]
-    assert seen["moved"] == {"moved": 0, "first": None}
+    assert seen["moved"] == {
+        "moved": 0,
+        "first": None,
+        "lostText": 0,
+        "lostTextIn": None,
+    }
     bar, host, stubborn = (tuple(seen["marked"][index]["code"]) for index in (0, 1, 2))
     assert len({bar, host, stubborn}) == 3
     assert seen["during"] == [
@@ -1164,3 +1171,94 @@ def test_an_element_the_page_replaced_is_a_change_unless_the_new_one_is_alike(
     assert found["moved"] == moved
     if moved:
         assert found["first"] == "p.two, removed from 0,30,1280,30"
+
+
+#: A chart in a positioned box, with the text layer the visuals harvest adds
+#: after a picture it read, as it adds it (docs/09 P157-3).
+CHART = """<!doctype html><html><head><style>
+  body { margin: 0; font: 16px/30px sans-serif; }
+  .bar { position: fixed; top: 0; left: 0; right: 0; height: 40px; background: #345; }
+  .chart { position: relative; width: 430px; height: 130px; }
+  [data-webshot-ocr-text] { position: absolute; left: 0; right: 0; font-size: 0.5px; }
+</style></head><body>
+  <div class="bar">Bar</div>
+  <p>Before the chart.</p>
+  <div class="chart"><svg width="430" height="130"></svg><span
+    data-webshot-ocr-text="true">Text recognized within visual asset asset-001:
+    Crossings 2026</span></div>
+</body></html>"""
+
+#: The chart drawn again: its old children, the text layer among them, go.
+#: With `box`, the chart's box is drawn again too, with the same tag and class.
+REDRAW_SCRIPT = """(box) => {
+    const chart = document.querySelector('.chart');
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('width', '430');
+    svg.setAttribute('height', '130');
+    if (!box) { chart.replaceChildren(svg); return; }
+    const fresh = document.createElement('div');
+    fresh.className = 'chart';
+    fresh.append(svg);
+    chart.replaceWith(fresh);
+}"""
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize("box", [False, True], ids=["children", "box"])
+def test_webshots_own_text_layer_taken_away_is_not_the_page_moving(box: bool) -> None:
+    """The check named the text layer as the page's element, "span, removed
+    from 0,132,430,1", and could not measure. It is out of flow and drawn at 1%
+    alpha, so it moves and covers nothing; the render printed it, so it is put
+    back where it was, or, where its box is gone, said to be gone."""
+
+    async def run() -> tuple[dict[str, Any], bool]:
+        async with async_playwright() as playwright:
+            browser = await playwright.chromium.launch()
+            try:
+                page = await browser.new_page()
+                await page.set_content(CHART)
+                await page.evaluate(
+                    MARK_BOXES_SCRIPT,
+                    {
+                        "attribute": INK_ATTRIBUTE,
+                        "base": [5, 243, 43],
+                        "noFilter": NO_FILTER_ID,
+                    },
+                )
+                await page.evaluate(REDRAW_SCRIPT, box)
+                found = await page.evaluate(LAYOUT_MOVED_SCRIPT)
+                back = await page.evaluate(
+                    "() => document.querySelector('.chart > [data-webshot-ocr-text]')"
+                    " !== null"
+                )
+                await page.evaluate(RESTORE_BOXES_SCRIPT)
+                return dict(found), bool(back)
+            finally:
+                await browser.close()
+
+    found, back = asyncio.run(run())
+    assert found["moved"] == 0, found["first"]
+    if box:
+        assert (found["lostText"], found["lostTextIn"], back) == (1, "div.chart", False)
+    else:
+        assert (found["lostText"], back) == (0, True)
+
+
+@pytest.mark.browser
+@pytest.mark.skipif(tesseract_executable() is None, reason="tesseract is not installed")
+def test_a_chart_drawn_again_for_each_width_is_measured(tmp_path: Path) -> None:
+    pdf = tmp_path / "capture.pdf"
+    assert main([str(REBUILT_CHART), "--output", str(pdf)]) == 0
+    manifest = json.loads(
+        (pdf.with_suffix(".ai") / "manifest.json").read_text(encoding="utf-8")
+    )
+    text = " ".join(
+        " ".join(
+            page.extract_text() or "" for page in PdfReader(str(pdf)).pages
+        ).split()
+    )
+    # The control: the harvest read the chart and added its text layer.
+    assert "Text recognized within visual asset asset-001: Crossings 2026" in text
+    assert not [w for w in manifest["warnings"] if "could not check" in w], manifest[
+        "warnings"
+    ]

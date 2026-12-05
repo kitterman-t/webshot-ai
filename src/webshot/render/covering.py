@@ -243,6 +243,10 @@ MARK_BOXES_SCRIPT = r"""({attribute, base, noFilter,
     // one. An element that was not there then is a change in itself.
     const before = window.__webshotLayoutBefore || null;
     delete window.__webshotLayoutBefore;
+    // Where each of WebShot's text layers for recognized text was as the page
+    // was printed, for the layout check to put back one the page takes away.
+    const ocrBefore = window.__webshotOcrBefore || null;
+    delete window.__webshotOcrBefore;
     const recorded = element => before ? (before.has(element) ? before.get(element) : 'new') : layout(element);
     let next = 0;
     const nextCode = () => {
@@ -403,8 +407,10 @@ MARK_BOXES_SCRIPT = r"""({attribute, base, noFilter,
     // check to find what the page removed since as well as what it moved
     // (docs/09 P135-1).
     const record = before || new Map(all.map(element => [element, layout(element)]));
+    const ocr = ocrBefore || all.filter(element => element.getAttribute('data-webshot-ocr-text') === 'true')
+        .map(element => [element, element.parentNode, element.nextSibling]);
     const state = {attribute, boxAttribute, sheet, marked: [], boxes: [], roots: [], inlined: [],
-                   all, describe, layout: all.map(recorded), measure: layout, record};
+                   all, describe, layout: all.map(recorded), measure: layout, record, ocr};
     window.__webshotInk = state;
     const adopted = new Set([document]);
     // The boxes themselves, kept past the restore, so clean mode hides the
@@ -498,16 +504,21 @@ MARK_BOXES_SCRIPT = r"""({attribute, base, noFilter,
 #: check compares the page put back with the page before (P123-1).
 RECORD_LAYOUT_SCRIPT = r"""() => {
     const layout = new Map();
+    const ocr = [];
     const collect = root => {
         for (const element of root.querySelectorAll('*')) {
             layout.set(element, element instanceof HTMLElement
                 ? [element.offsetLeft, element.offsetTop, element.offsetWidth, element.offsetHeight].join(',')
                 : null);
+            if (element.getAttribute('data-webshot-ocr-text') === 'true') {
+                ocr.push([element, element.parentNode, element.nextSibling]);
+            }
             if (element.shadowRoot) collect(element.shadowRoot);
         }
     };
     collect(document);
     window.__webshotLayoutBefore = layout;
+    window.__webshotOcrBefore = ocr;
     return layout.size;
 }"""
 
@@ -566,7 +577,7 @@ async def count_printed_boxes(page: AsyncPage) -> int | None:
 #: framework's scheduler, puts the wide layout back some frames after the
 #: window is (docs/09 P135-1). A page that moved nothing is answered at once.
 #:
-#: Three kinds of element are told apart from one that moved:
+#: Four kinds of element are told apart from one that moved:
 #:
 #: - one the page made at the printed width and took away again, which was
 #:   never part of the page that was printed, nor is of the page now;
@@ -575,7 +586,11 @@ async def count_printed_boxes(page: AsyncPage) -> int | None:
 #:   framework that renders a byline in one place for a narrow window and in
 #:   another for a wide one replaces its elements on each change, and the
 #:   page is laid out as it was;
-#: - that replacement, which is no change either.
+#: - that replacement, which is no change either;
+#: - WebShot's own text layer for a picture's recognized text, which moves and
+#:   covers nothing. One the page took away is put back, and one that cannot
+#:   be is answered as `lostText`, with the element that held the first in
+#:   `lostTextIn` (docs/09 P157-3).
 #:
 #: A removed element that laid out as nothing (no width or no height) moved
 #: nothing by going; what it moved shows in the elements that remain. The
@@ -606,6 +621,30 @@ LAYOUT_MOVED_SCRIPT = r"""async (options) => {
             if (element.shadowRoot) walk(element.shadowRoot, visit);
         }
     };
+    // WebShot's own text layer for recognized text, after each picture it
+    // read (`OCR_TEXT_DECLARATIONS`): out of flow, so it moves nothing, and
+    // drawn at 1% alpha, so it covers nothing. A page that rebuilt a chart
+    // for the narrow window took the layer after it away with the chart's old
+    // children, and the check named it as the page's own element moving
+    // (docs/09 P157-3). The render printed it, so it is put back where it
+    // was, where that still is, for the measuring print to hold the same
+    // text; one that cannot be is counted, and the check says so.
+    const ours = element => element.getAttribute('data-webshot-ocr-text') === 'true';
+    const putBack = () => {
+        let lost = 0;
+        let where = null;
+        for (const [layer, parent, next] of state.ocr || []) {
+            if (layer.isConnected) continue;
+            if (parent && parent.isConnected) {
+                try { parent.insertBefore(layer, next && next.parentNode === parent ? next : null); }
+                catch (error) { /* a page script's insertion hook: the layer stays out */ }
+            }
+            if (layer.isConnected) continue;
+            lost += 1;
+            if (where === null) where = parent instanceof Element ? state.describe(parent) : '';
+        }
+        return {lost, where};
+    };
     const check = () => {
         let moved = 0;
         let first = null;
@@ -613,11 +652,12 @@ LAYOUT_MOVED_SCRIPT = r"""async (options) => {
             moved += 1;
             if (first === null) first = text;
         };
+        const ocr = putBack();
         // What the page removed since it was printed, by what would take its
         // place.
         const removed = new Map();
         for (const [element, was] of record) {
-            if (element.isConnected || !shows(was)) continue;
+            if (element.isConnected || !shows(was) || ours(element)) continue;
             const key = signature(element, was);
             if (!removed.has(key)) removed.set(key, []);
             removed.get(key).push(element);
@@ -637,7 +677,7 @@ LAYOUT_MOVED_SCRIPT = r"""async (options) => {
             // Made at the printed width and gone again; or removed since the
             // print, which is counted below unless it was replaced.
             if (!element.isConnected && (was === 'new' || record.has(element))) return;
-            if (replacements.has(element)) return;
+            if (replacements.has(element) || ours(element)) return;
             const now = state.measure(element);
             if (now === was) return;
             note(`${state.describe(element)} from ${was} to ${now}`);
@@ -647,11 +687,11 @@ LAYOUT_MOVED_SCRIPT = r"""async (options) => {
                 note(`${state.describe(element)}, removed from ${record.get(element)}`);
             }
         }
-        return {moved, first};
+        return {moved, first, lostText: ocr.lost, lostTextIn: ocr.where};
     };
     const deadline = performance.now() + wait;
     let found = check();
-    while (found.moved && performance.now() < deadline) {
+    while ((found.moved || found.lostText) && performance.now() < deadline) {
         await new Promise(resolve => setTimeout(resolve, step));
         await settle();
         if (!window.__webshotInk) return {moved: -1, first: null};
@@ -669,6 +709,7 @@ RESTORE_BOXES_SCRIPT = r"""() => {
     // The layout from before the window was narrowed, should the marking not
     // have run to take it.
     delete window.__webshotLayoutBefore;
+    delete window.__webshotOcrBefore;
     const state = window.__webshotInk;
     if (!state) return 0;
     delete window.__webshotInk;
@@ -877,6 +918,21 @@ async def find_covered_text(
                     else f"{done} moved {moved['moved']} element(s) of the "
                     f"page and had not put them back {LAYOUT_SETTLE_MS / 1000:g} s "
                     f"later, the first {moved['first']}"
+                ),
+            )
+        if moved["lostText"]:
+            # WebShot's own layers, which the render printed and a measuring
+            # print without them would not match (docs/09 P157-3).
+            where = f" in {moved['lostTextIn']}" if moved["lostTextIn"] else ""
+            return CoveredText(
+                boxes=len(boxes),
+                unmarked=unmarked,
+                marked=found,
+                unmeasured=(
+                    f"the page took away {moved['lostText']} of the text layers "
+                    "WebShot adds after a picture for the text recognized in it "
+                    f"(the first{where}), and they could not be put back, so a "
+                    "measuring print would not hold the text the PDF does"
                 ),
             )
         pdf = await page.pdf(

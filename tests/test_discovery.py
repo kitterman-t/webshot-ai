@@ -259,6 +259,77 @@ def test_a_value_that_needs_a_guess_is_not_read() -> None:
             ' {"@type": "WebPage", "datePublished": "2020-02-02"}]}]</script>',
             "2020-02-02",
         ),
+        # A video's `uploadDate` is its date, and ends the walk at the
+        # video's level, before the comment nested in it (docs/09 P150-1).
+        (
+            '<script type="application/ld+json">{"@type": "VideoObject",'
+            ' "uploadDate": "2017-02-06T07:56:36-08:00",'
+            ' "comment": [{"@type": "https://schema.org/Comment",'
+            ' "dateCreated": "2017-03-21T09:06:20-07:00"}]}</script>',
+            "2017-02-06",
+        ),
+        ('<meta itemprop="uploadDate" content="2019-09-09T10:00:00Z">', "2019-09-09"),
+        ('<span itemprop="uploadDate" content="2019-09-09">Sep</span>', "2019-09-09"),
+        # A response's date is never the page's, even when nothing above it
+        # states one: under `comment`, `review` or an answer's property, or
+        # in an object whose type is a Comment, an Answer or a correction.
+        (
+            '<script type="application/ld+json">{"@type": "VideoObject",'
+            ' "comment": [{"@type": "Comment", "dateCreated": "2020-01-02"}]}'
+            "</script>",
+            "",
+        ),
+        (
+            '<script type="application/ld+json">{"@type": "Product",'
+            ' "review": {"@type": "Review", "datePublished": "2020-01-02"}}'
+            "</script>",
+            "",
+        ),
+        (
+            '<script type="application/ld+json">{"@type": "QAPage", "mainEntity":'
+            ' {"@type": "Question", "acceptedAnswer": {"dateCreated": "2020-01-02"},'
+            ' "suggestedAnswer": [{"dateCreated": "2020-01-03"}]}}</script>',
+            "",
+        ),
+        (
+            '<script type="application/ld+json">[{"@type": "WebPage"},'
+            ' {"@type": "schema:Answer", "dateCreated": "2020-01-02"}]</script>',
+            "",
+        ),
+        (
+            '<script type="application/ld+json">{"@type": "Article", "correction":'
+            ' {"@type": "CorrectionComment", "datePublished": "2020-01-02"}}'
+            "</script>",
+            "",
+        ),
+        # A question is a QA page's subject, and a review at the top of a
+        # block is the page itself: their dates are the page's.
+        (
+            '<script type="application/ld+json">{"@type": "QAPage", "mainEntity":'
+            ' {"@type": "Question", "dateCreated": "2020-04-04",'
+            ' "acceptedAnswer": {"dateCreated": "2020-01-02"}}}</script>',
+            "2020-04-04",
+        ),
+        (
+            '<script type="application/ld+json">{"@type": "Review",'
+            ' "datePublished": "2020-05-05",'
+            ' "itemReviewed": {"@type": "Book", "name": "Tide Tables"}}</script>',
+            "2020-05-05",
+        ),
+        # The same in microdata: a comment item's date, however it is marked.
+        (
+            '<div itemscope itemtype="https://schema.org/VideoObject">'
+            '<div itemprop="comment" itemscope>'
+            '<meta itemprop="dateCreated" content="2020-01-02">'
+            '<time datetime="2020-01-03">Jan 3</time></div></div>',
+            "",
+        ),
+        (
+            '<div itemscope itemtype="https://schema.org/Comment">'
+            '<span itemprop="dateCreated" content="2020-01-02">Jan 2</span></div>'
+            '<time datetime="2019-12-31">Dec 31</time>',
+            "2019-12-31",
+        ),
         # Not JSON: its structure would have to be guessed at.
         (
             '<script type="application/ld+json">'
@@ -772,6 +843,41 @@ def _json_ld(data: str) -> str:
             + '<meta name="author" content="Jane Doe">',
             "Jane Doe",
         ),
+        # A video site's first block nests its top comment and names no
+        # author; the second names the channel. The commenter was joined to
+        # the channel (docs/09 P150-1).
+        (
+            _json_ld(
+                '{"@type": "VideoObject", "uploadDate": "2023-03-14",'
+                ' "comment": [{"@type": "https://schema.org/Comment",'
+                ' "author": {"@type": "https://schema.org/Person",'
+                ' "name": "@tidewatcher-4821"}}]}'
+            )
+            + _json_ld('{"@type": "VideoObject", "author": "Quayside Ferry Company"}'),
+            "Quayside Ferry Company",
+        ),
+        # No responder is the page's author, however deep the page's own
+        # would be: a reviewer, an answerer, a Comment in a top-level list.
+        (
+            _json_ld('{"@type": "Product", "review": [{"author": "Sam Ellery"}]}'),
+            "",
+        ),
+        (
+            _json_ld(
+                '{"@type": "QAPage", "mainEntity": {"@type": "Question",'
+                ' "suggestedAnswer": [{"author": {"name": "Sam Ellery"}}]}}'
+            ),
+            "",
+        ),
+        (
+            _json_ld('[{"@type": "WebPage"}, {"@type": "Comment", "author": "Sam"}]'),
+            "",
+        ),
+        # A review at the top of a block is the page, its author the critic.
+        (
+            _json_ld('{"@type": "Review", "author": {"name": "Jane Doe"}}'),
+            "Jane Doe",
+        ),
         # Not JSON: its structure would have to be guessed at.
         (_json_ld('{"author": "Jane Doe",}'), ""),
         # Microdata: text, content, an item's name.
@@ -809,6 +915,25 @@ def _json_ld(data: str) -> str:
             '<article itemscope><div itemprop="comment" itemscope>'
             '<span itemprop="author">Sam Ellery</span></div>'
             '<span itemprop="author">Jane Doe</span></article>',
+            "Jane Doe",
+        ),
+        # Nor a comment's or a review's when the item names no author of its
+        # own: the outermost author was the commenter (docs/09 P150-1).
+        (
+            '<article itemscope><div itemprop="comment" itemscope>'
+            '<span itemprop="author">Sam Ellery</span></div></article>',
+            "",
+        ),
+        (
+            '<div itemscope><div itemprop="review" itemscope>'
+            '<div itemprop="author" itemscope><span itemprop="name">Sam Ellery'
+            "</span></div></div></div>",
+            "",
+        ),
+        (
+            '<div itemscope itemtype="http://schema.org/Comment">'
+            '<meta itemprop="author" content="Sam Ellery"></div>'
+            '<meta name="author" content="Jane Doe">',
             "Jane Doe",
         ),
         ("", ""),
@@ -853,6 +978,14 @@ def test_what_counts_as_a_declared_author(markup: str, expected: str) -> None:
             _json_ld('{"@type": "Article", "publisher": {"name": "Harbor Lane Trust"}}')
             + _json_ld('{"@type": "WebSite", "name": "Harbor Lane"}'),
             "Harbor Lane",
+        ),
+        # What a review says of where it was published is not the page's.
+        (
+            _json_ld(
+                '{"@type": "Product", "review":'
+                ' [{"@type": "Review", "publisher": "Quay Weekly"}]}'
+            ),
+            "",
         ),
         ("", ""),
     ],

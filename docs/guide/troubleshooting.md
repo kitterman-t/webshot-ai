@@ -216,6 +216,25 @@ names it instead. A wide table, unlike a pushed or centred layout, gets more
 room from a smaller `--scale`. In WebShot's own twelve-column test page,
 `--scale 0.7` with the CSS above cleared both warnings.
 
+### A warning says a page of the PDF prints nothing
+
+If the manifest warns that a page "prints nothing inside its margins", that
+page holds only the running header and footer: no text, no picture, and no
+shape but white. The page's layout reached onto it with nothing to print
+there. Most often a box near the end of the page keeps a bottom margin or
+padding inside its parent's height, a few pixels past the previous page,
+which is enough to start a new one; two forced page breaks in a row, or an
+empty box as tall as a page, do the same. WebShot does not remove the page,
+because Chromium has already counted it in the footer's "Page 1 of 2". A
+`--css` rule that takes the space away prints the document without it:
+
+```css
+/* An example: name the element whose margin ends the page. */
+.article-footer { margin-bottom: 0 !important; }
+```
+
+A page that holds only a box of colour or a rule is not named.
+
 ### A box is printed over the text
 
 If the manifest warns that "a fixed box ... prints over" some of the page's
@@ -263,8 +282,9 @@ page's own margins in force.
 
 ### A warning says the page keeps text behind a closed control
 
-A "show more" or "Story continues" button, an accordion or a `<details>` the
-page shows closed keeps its text out of the PDF. In clean mode WebShot opens
+A "show more" or "Story continues" button, an accordion, a `<details>` the
+page shows closed, or a row of tab buttons whose panels the page folds to no
+height or no opacity keeps its text out of the PDF. In clean mode WebShot opens
 them before printing, so the warning names only what stayed closed: a region
 inside part of the page that is hidden as a whole, or a control whose page
 did not answer when it was pressed. In faithful mode, or with `--collapsed
@@ -279,7 +299,37 @@ the page there, or show the region with a `--css` stylesheet, for example
 `#summaryFull { display: block !important; }`, or for a closed `<details>`
 `details::details-content { content-visibility: visible !important; }`. A
 stylesheet is the less sure of the two: on one page such a rule reserved the
-space and printed none of the text.
+space and printed none of the text. A page that hides the region with an
+`!important` rule inside a cascade layer beats any unlayered rule of yours,
+`!important` or not; put yours in the same layer, at least as specific, for
+example
+`@layer reset { [data-part="item-content"][hidden] { display: block !important; } }`
+against a reset's `@layer reset { [hidden] { display: none !important; } }`.
+
+### A warning says a carousel shows only some of its slides
+
+A carousel, a box that scrolls sideways through slides, prints the slides
+in view and loses the rest, since a PDF cannot scroll. In clean mode WebShot
+lays the slides out one under another before printing, where they then fit
+the page, so the warning names only a carousel it left as it was: in faithful
+mode, or one whose slides would have run past a box that clips them or past
+the page. It says how many slides print whole, how many characters the others
+hold, and whether that text is in the bundle. To print them, let the box wrap
+or stack its slides with a `--css` rule, for example
+`.strip { display: block !important; overflow: visible !important; }`, or
+capture it in clean mode if it was faithful.
+
+### A warning says a paragraph of the bundle is not in the PDF
+
+WebShot compares each long paragraph of `content.txt`, about 200 characters
+or more, with the PDF's text, and names those the PDF lacks, quoting their
+opening words. It does so when most of the page printed, which the share over
+the whole page would not catch, and leaves out an image's alt text, which a
+PDF prints as the image, and text another warning names already. Something
+on the page kept the paragraph from printing: often a box with no height or
+no opacity that nothing on the page names as closed, or a box that clips it.
+Look at the PDF there; a `--css` rule that gives the box its height back
+prints it.
 
 ### A warning says the text layer has ligature characters
 

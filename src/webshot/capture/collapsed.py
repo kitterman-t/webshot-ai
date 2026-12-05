@@ -13,25 +13,32 @@ control whose closed region holds text, in three shapes the page states
 itself:
 
 - a control the page marks `aria-expanded="false"` whose `aria-controls`
-  names an element with no box;
+  names an element with no box, the whole value tried as one id before it is
+  split into several (docs/09 P155-1);
 - a Bootstrap collapse toggle (`data-bs-toggle` or `data-toggle` of
   `collapse`) whose target has no box;
 - a closed `<details>`;
 - an Adobe Experience Manager accordion item, by the `data-cmp-hook-accordion`
   hooks of its item, button and panel, whose panel has no box (docs/09
-  P132-6).
+  P132-6);
+- an Ark UI accordion item (Zag's, under Chakra v3), by the `data-scope` and
+  `data-part` attributes of its trigger and its content, whose content has
+  no box (docs/09 P155-1).
 
-And two more: a button whose label says the article goes on ("Story
+And three more: a button whose label says the article goes on ("Story
 continues", "Read more") followed by a region with no box, as a finance news
-page kept the rest of its article (docs/09 P120-2); and one known by its
-vendor's markup, YouTube's description expander, whose text is fetched only
-when opened.
+page kept the rest of its article (docs/09 P120-2); a region right after a
+strip of buttons that the page folds rather than hides, giving it, or each
+panel in it, no height to show its text in or no opacity (P155-2); and one
+known by its vendor's markup, YouTube's description expander, whose text is
+fetched only when opened.
 
 In clean mode, and under `--collapsed open`, `open_collapsed` opens them
 before the page is printed and read: a `<details>` gets its `open`
 attribute, a region with no box is given its box back, with each wrapper
-around it that has none up to the one holding its control, and the
-expander's button is pressed. The check then names only what stayed
+around it that has none up to the one holding its control, a folded panel
+its height and opacity, and the expander's button is pressed. The check
+then names only what stayed
 closed. In faithful mode, or under `--collapsed closed`, nothing is opened:
 what the page showed is what is recorded, and the warning says where the
 rest is. Where it is, in the bundle or not, is read from the bundle once it
@@ -134,19 +141,64 @@ COLLAPSED_SCRIPT = r"""async ({minimum, open, sampleWords, fetchWaitMs, rounds, 
     // The region's own text: a <details> without its summary.
     const own = region => spaced(region, region.localName === 'details'
         ? region.querySelector(':scope > summary') : null);
+    // The elements `aria-controls` names. Zag, under Chakra v3's accordion,
+    // builds a panel's id from the item's value, so one id can hold a space
+    // ("accordion:…:content:First term"), and split on whitespace it named
+    // two elements that do not exist: four panels of an article were in
+    // neither the PDF nor the bundle, and nothing said so (docs/09 P155-1).
+    // So the whole value is tried as one id first, and split only when no
+    // element has it.
+    const controlled = control => {
+        const value = control.getAttribute('aria-controls') || '';
+        const whole = value.trim() && document.getElementById(value.trim());
+        if (whole) return [whole];
+        return value.split(/\s+/).map(id => id && document.getElementById(id)).filter(Boolean);
+    };
+    // A box the page folds rather than hides: it is laid out, so it has a
+    // box, but it shows nothing, having no height to show its text in and
+    // clipping what overflows, or no opacity. One that the page positions
+    // out of the flow is left out: a screen reader's label is clipped to a
+    // pixel that way, and a popup is not a panel.
+    const folded = element => {
+        const style = getComputedStyle(element);
+        if (style.position === 'absolute' || style.position === 'fixed') return false;
+        if (parseFloat(style.opacity) === 0) return true;
+        return (style.overflowY === 'hidden' || style.overflowY === 'clip')
+            && element.getBoundingClientRect().height < 1 && element.scrollHeight > 1;
+    };
+    // The boxes a region after a strip of buttons folds: the region itself,
+    // or, as a tab group gives each button a panel, its children.
+    const foldsOf = region => folded(region) ? [region]
+        : [...region.children].filter(child => !child.matches(unrendered) && folded(child));
+    const buttons = 'button, [role="button"], [role="tab"]';
+    // A strip of two or more buttons, near the button, whose text is mostly
+    // their labels: the row of tabs or toggles a page sets above its panels.
+    const inStrip = button => {
+        for (let node = button.parentElement, depth = 0; node && node !== document.body && depth < 3;
+             node = node.parentElement, depth++) {
+            const inside = [...node.querySelectorAll(buttons)].filter(element => !unboxed(element));
+            if (inside.length < 2) continue;
+            const labels = inside.reduce((sum, element) => sum + text(element).length, 0);
+            return labels * 2 >= text(node).length;
+        }
+        return false;
+    };
+    // Named with what holds it when it has neither an id nor a class, so the
+    // name points somewhere a `--css` rule can reach.
+    const named = element => element.id || element.classList.length || !element.parentElement
+        ? step(element) : `${step(element.parentElement)} > ${step(element)}`;
     const find = () => {
         const found = [];
         const seen = new Set();
-        const report = (kind, control, region, characters) => {
+        const report = (kind, control, region, characters, folds = null) => {
             if (seen.has(region)) return;
             seen.add(region);
-            found.push({kind, control, region, characters});
+            found.push({kind, control, region, characters, folds});
         };
         for (const control of document.querySelectorAll('[aria-expanded="false"][aria-controls]')) {
             if (inChrome(control) || unboxed(control)) continue;
-            for (const id of control.getAttribute('aria-controls').split(/\s+/)) {
-                const region = id && document.getElementById(id);
-                if (region && unboxed(region) && !inChrome(region) && prose(region)) {
+            for (const region of controlled(control)) {
+                if (unboxed(region) && !inChrome(region) && prose(region)) {
                     report('hidden', control, region, text(region).length);
                 }
             }
@@ -181,6 +233,31 @@ COLLAPSED_SCRIPT = r"""async ({minimum, open, sampleWords, fetchWaitMs, rounds, 
                 report('hidden', control, region, text(region).length);
             }
         }
+        // Ark UI's accordion (Zag's state machine, under Chakra v3), by the
+        // parts its machine renders and binds to: an item's trigger and its
+        // content, the content closed with the `hidden` attribute. Known by
+        // its structure as the AEM accordion is by its hooks, so its panels
+        // are found whatever its ARIA says (docs/09 P155-1).
+        const ark = '[data-scope="accordion"]';
+        const arkItem = `${ark}[data-part="item"]`;
+        const arkContent = `${ark}[data-part="item-content"]`;
+        for (const control of document.querySelectorAll(`${ark}[data-part="item-trigger"]`)) {
+            if (inChrome(control) || unboxed(control)) continue;
+            const item = control.closest(arkItem);
+            let region = item ? [...item.querySelectorAll(arkContent)]
+                .find(element => element.closest(arkItem) === item) : null;
+            // Without an item around them, the content after the trigger or
+            // after one of its two nearest ancestors.
+            for (let node = control, depth = 0; !item && !region && node && node !== document.body && depth < 3;
+                 node = node.parentElement, depth++) {
+                for (let next = node.nextElementSibling; next && !region; next = next.nextElementSibling) {
+                    if (next.matches(arkContent)) region = next;
+                }
+            }
+            if (region && unboxed(region) && !inChrome(region) && prose(region)) {
+                report('hidden', control, region, text(region).length);
+            }
+        }
         // A button that says the article goes on, and the first region with
         // no box after it or after one of its three nearest ancestors: the
         // finance page's button sat in a wrapper of its own, and the rest of
@@ -202,6 +279,36 @@ COLLAPSED_SCRIPT = r"""async ({minimum, open, sampleWords, fetchWaitMs, rounds, 
                 }
             }
             if (region) report('hidden', control, region, text(region).length);
+        }
+        // A region right after a strip of buttons that the page folds rather
+        // than hides, found as the "goes on" region is: the first after a
+        // button or after one of its three nearest ancestors. A scenario
+        // page set four tab buttons with no ARIA above four panels, each
+        // `height: 0; overflow: hidden; opacity: 0` until its button was
+        // pressed: laid out, so not without a box, and their 650 words were
+        // in the bundle and not the PDF, and nothing said so (docs/09
+        // P155-2). A panel needs no text of its own, since one button opens
+        // it and the next the panel beside it; the region needs as much as
+        // any other, read from its folded boxes alone.
+        for (const control of document.querySelectorAll(buttons)) {
+            if (inChrome(control) || unboxed(control) || !inStrip(control)) continue;
+            let region = null;
+            let folds = [];
+            for (let node = control, depth = 0; node && node !== document.body && depth < 4 && !region;
+                 node = node.parentElement, depth++) {
+                for (let next = node.nextElementSibling, n = 0; next && n < 2; next = next.nextElementSibling, n++) {
+                    if (next.matches(unrendered) || unboxed(next) || inChrome(next)) continue;
+                    folds = foldsOf(next);
+                    const all = folds.reduce((sum, fold) => sum + text(fold).length, 0);
+                    const links = folds.reduce((sum, fold) => sum
+                        + [...fold.querySelectorAll('a')].reduce((count, a) => count + text(a).length, 0), 0);
+                    if (all >= minimum && links * 2 <= all) { region = next; break; }
+                }
+            }
+            if (region) {
+                report('folded', control, region,
+                       folds.reduce((sum, fold) => sum + text(fold).length, 0), folds);
+            }
         }
         // A closed <details> lays its contents out and skips painting them,
         // so they have boxes either way; `checkVisibility` tells whether they
@@ -227,35 +334,51 @@ COLLAPSED_SCRIPT = r"""async ({minimum, open, sampleWords, fetchWaitMs, rounds, 
         }
         return found;
     };
+    // The text a region keeps from the PDF: a folded region's is its folded
+    // boxes', which a tab group's open panel, printed, is no part of.
+    const kept = item => item.folds
+        ? item.folds.map(fold => spaced(fold, null)).join(' ').trim() : own(item.region);
     // Its start, its middle and its end, `sampleWords` words each.
-    const samples = region => {
-        const words = own(region).split(' ').filter(Boolean);
+    const samples = held => {
+        const words = held.split(' ').filter(Boolean);
         if (!words.length) return [];
         const middle = Math.max(0, Math.floor((words.length - sampleWords) / 2));
         const at = [0, middle, Math.max(0, words.length - sampleWords)];
         return [...new Set(at)].map(start => words.slice(start, start + sampleWords).join(' '));
     };
-    const described = item => ({
-        kind: item.kind, control: step(item.control), label: text(item.control).slice(0, 60),
-        region: step(item.region), characters: item.characters,
-        samples: item.kind === 'fetched' ? [] : samples(item.region),
-    });
+    const described = item => {
+        const held = item.kind === 'fetched' ? '' : kept(item);
+        return {
+            kind: item.kind, control: step(item.control), label: text(item.control).slice(0, 60),
+            region: item.kind === 'folded' ? named(item.region) : step(item.region),
+            characters: item.characters, samples: samples(held), text: held,
+        };
+    };
     if (!open) return {found: find().map(described), opened: 0};
     // Opening. A region given its box back is marked, and one rule at a
     // specificity no page rule reaches gives it the display its element has
     // by default: `revert`, not `block`, so a <span> stays inline and a <li>
     // a list item. `hidden` is the UA's own `display: none`, which `revert`
     // would keep, so the attribute goes.
+    // A folded box keeps the display it has: given `revert`, a flex or grid
+    // panel would lose the layout its page gave it. Its transitions go: a
+    // panel that fades in over 300 ms still read as folded when it was
+    // checked a moment after opening (docs/09 P155-2).
     const sheet = new CSSStyleSheet();
     sheet.replaceSync("[data-webshot-opened='true']:not([data-webshot-hidden='true']) {"
         + ' display: revert !important; visibility: visible !important;'
         + ' content-visibility: visible !important; height: auto !important;'
-        + ' max-height: none !important; overflow: visible !important; opacity: 1 !important; }');
+        + ' max-height: none !important; overflow: visible !important; opacity: 1 !important; }'
+        + " [data-webshot-opened='folded']:not([data-webshot-hidden='true']) {"
+        + ' visibility: visible !important; height: auto !important;'
+        + ' max-height: none !important; overflow: visible !important; opacity: 1 !important;'
+        + ' transition: none !important; animation: none !important; }');
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
     const tried = new Set();
     let opened = 0;
     const isOpen = item => item.kind === 'details' ? item.region.open && !unboxed(item.region)
         : item.kind === 'fetched' ? item.region.hasAttribute('is-expanded')
+        : item.kind === 'folded' ? !item.folds.some(folded)
         : !unboxed(item.region);
     for (let round = 0; round < rounds; round++) {
         const found = find().filter(item => !tried.has(item.region));
@@ -264,7 +387,9 @@ COLLAPSED_SCRIPT = r"""async ({minimum, open, sampleWords, fetchWaitMs, rounds, 
             tried.add(item.region);
             if (item.kind === 'details') item.region.open = true;
             else if (item.kind === 'fetched') item.control.click();
-            else {
+            else if (item.kind === 'folded') {
+                for (const fold of item.folds) fold.setAttribute('data-webshot-opened', 'folded');
+            } else {
                 // The region, and each box around it that has none, up to
                 // the one that holds the control as well: a page can close a
                 // region by hiding a wrapper around it (docs/09 P132-6).
@@ -290,8 +415,10 @@ COLLAPSED_SCRIPT = r"""async ({minimum, open, sampleWords, fetchWaitMs, rounds, 
 class CollapsedRegion:
     """A closed region, and the control that opens it."""
 
-    #: `hidden` (the region has no box), `details` (a closed `<details>`), or
-    #: `fetched` (the page fetches the text only when opened).
+    #: `hidden` (the region has no box), `folded` (the region, or each panel
+    #: in it, has a box with no height to show its text in or no opacity),
+    #: `details` (a closed `<details>`), or `fetched` (the page fetches the
+    #: text only when opened).
     kind: str
     control: str
     label: str
@@ -303,6 +430,10 @@ class CollapsedRegion:
     #: warning looks for in the bundle's; empty where the page has not
     #: fetched it.
     samples: tuple[str, ...] = ()
+    #: The text it keeps from the PDF, a word apart at each text node, for
+    #: the check of the bundle's paragraphs against the PDF to leave to this
+    #: warning (`render/text_layer.unprinted_paragraphs`, docs/09 P155-3).
+    text: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -354,6 +485,7 @@ async def collapsed_content(page: Any) -> Collapsed:
                 if item["characters"] is None
                 else int(item["characters"]),
                 samples=tuple(str(sample) for sample in item["samples"]),
+                text=str(item["text"]),
             )
             for item in answer["found"]
         )
@@ -401,7 +533,10 @@ def _one(region: CollapsedRegion, bundle: str | None) -> str:
     # Where the text is is read from the bundle, never assumed from the kind:
     # with --no-ai-bundle there is no bundle (review of #313), and a closed
     # <details> whose page hides its contents is in neither (docs/09 P120-3).
-    if bundle is None:
+    # A region with no words to sample (its count read text, a script's,
+    # that a reader never sees) was not looked for, and is said only to be
+    # missing from the PDF (review of #429).
+    if bundle is None or not region.samples:
         where = "not in the PDF"
     elif region.samples and all(_words(sample) in bundle for sample in region.samples):
         where = "in the bundle but not in the PDF"

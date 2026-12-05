@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The ferry timetable, as archived</title>
+<!-- docs/09 P157-2. A web archive's replay of one snapshot, served at
+     /web/<timestamp>if_/<page>, whose script rewrites the address to
+     /web/<timestamp>/<page> once the page is scrolled: the same snapshot of
+     the same page. The page loads the rest of its story as the window nears
+     its end, so a lazy-load pass that took the new address for another
+     article stops before the last paragraphs arrive. All of the text is
+     invented. -->
+<style>
+  body { font: 16px/1.6 Georgia, serif; margin: 0 auto; max-width: 40rem; padding: 1rem; }
+  p { margin: 0 0 1.4rem; }
+</style>
+</head>
+<body>
+<main id="story">
+  <h1>The ferry timetable, as archived</h1>
+</main>
+<script>
+  const story = document.getElementById('story');
+  const paragraph = n => `<p>Paragraph ${n} of the archived story, about the ferry
+     timetable and the office that keeps it, written long enough to fill a few
+     lines of the page each time it appears.</p>`;
+  for (let n = 1; n <= 30; n++) story.insertAdjacentHTML('beforeend', paragraph(n));
+  let loaded = 0;
+  addEventListener('scroll', () => {
+    history.replaceState(null, '', location.pathname.replace(/^(\/web\/\d+)if_\//, '$1/'));
+    const near = scrollY + 2 * innerHeight >= document.documentElement.scrollHeight;
+    if (!near || loaded >= 3) return;
+    loaded += 1;
+    for (let n = 1; n <= 10; n++) story.insertAdjacentHTML('beforeend', paragraph(30 + 10 * (loaded - 1) + n));
+    if (loaded === 3) {
+      story.insertAdjacentHTML('beforeend',
+        '<p>The archived story ends with the timetable pinned to the office door.</p>');
+    }
+  }, {passive: true});
+</script>
+</body>
+</html>

@@ -245,10 +245,14 @@ Five fields are worth knowing about:
   and a `<title>` such as "Field Notes | Harbor Lane" is kept whole: the
   site's name is not cut off it. The `date` is a date the page
   declares in its markup (a date `<meta>` such as `article:published_time`, a
-  schema.org `datePublished`, `dateCreated` or `dateModified` in JSON-LD or
-  microdata, or a `<time>`), written `YYYY-MM-DD`, and never a date from the
-  text, the URL or a heading. The `author` is the names the page declares, as
-  it writes them, joined with `; `. They come from one kind of declaration,
+  schema.org `datePublished`, `dateCreated`, `uploadDate` or `dateModified`
+  in JSON-LD or microdata, or a `<time>`), written `YYYY-MM-DD`, and never a
+  date from the text, the URL or a heading. Neither the `date` nor the
+  `author` is ever taken from a comment, an answer or a review that the
+  page's structured data nests under the page's own object, such as the top
+  comment a video site puts in its `VideoObject`. The `author` is the names
+  the page declares, as it writes them, joined with `; `. They come from one
+  kind of declaration,
   the first of these the page uses: a schema.org `author` in JSON-LD (a name,
   a Person's or an Organization's `name`, or a list), microdata
   `itemprop="author"`, `<meta name="author">`, `citation_author`,

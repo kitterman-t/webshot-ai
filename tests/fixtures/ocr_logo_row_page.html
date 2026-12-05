@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Three logos in a row</title>
+<!-- docs/09 P157-4. Three pictures with words in them, side by side in one
+     flex row, each in its own link. The text layer WebShot adds for each
+     picture's recognized text spans its containing block from the top of the
+     picture's line, and a flex box places every one of them at its start:
+     the three layers lay over each other, and a text reader dealt their words
+     out by where each starts. All of the text is invented. -->
+<style>
+  body { font: 16px/1.5 sans-serif; margin: 0; }
+  main { padding: 2rem 1.25rem; max-width: 60rem; position: relative; }
+  .row { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; }
+  .row a { display: block; }
+</style>
+</head>
+<body>
+<main>
+  <h1>As seen in</h1>
+  <p>Before the logos: the harbor office was written about in these papers.</p>
+  <div class="row">
+    <a href="#alpha"><svg role="img" aria-label="Alpha logo" width="200" height="60"><rect width="200" height="60" fill="#fff"/><text x="10" y="42" font-size="34" font-family="sans-serif">ALPHA</text></svg></a>
+    <a href="#bravo"><svg role="img" aria-label="Bravo logo" width="200" height="60"><rect width="200" height="60" fill="#fff"/><text x="10" y="42" font-size="34" font-family="sans-serif">BRAVO</text></svg></a>
+    <a href="#charlie"><svg role="img" aria-label="Charlie logo" width="200" height="60"><rect width="200" height="60" fill="#fff"/><text x="10" y="42" font-size="34" font-family="sans-serif">CHARLIE</text></svg></a>
+  </div>
+  <p>After the logos: the office keeps the cuttings in a drawer.</p>
+</main>
+</body>
+</html>

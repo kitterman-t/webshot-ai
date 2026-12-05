@@ -119,6 +119,14 @@ NOISE_CLASS_WORDS: tuple[str, ...] = ("newsletter", "subscribe")
 #: holds no `<h1>`.
 NOISE_CONTENT_SHARE = 0.5
 
+#: The rules of `NOISE_SELECTORS` that match a page's header and navigation,
+#: where a masthead sets the article's byline. An element one of them matches
+#: is kept when it holds an author the page declares whom the print would
+#: show nowhere else, between the page's title and its text (`hide_noise`,
+#: docs/09 P156-1). Not the footer, the sidebars or the comments, which name
+#: an author for other reasons: a copyright line, a biography, a reply.
+BYLINE_RULES: tuple[str, ...] = ("nav", "body > header", "[role='navigation']")
+
 #: What every element clean mode's rules hid is marked with, as a selector.
 NOISE_MARK = "[data-webshot-hidden-by='noise']"
 
@@ -291,6 +299,51 @@ RELEASE_PRINT_CSS = """/* Release text the page truncated with CSS. Only element
 [data-webshot-reflowed='true']:not([data-webshot-hidden='true']) {
     min-width: 0 !important;
     max-width: 100% !important;
+}
+/* A carousel, a box that scrolls sideways through slides, with its slides laid
+   out one under another, in clean mode, where
+   `capture/carousels.release_carousels` measured at the printed width that
+   every slide then shows whole and the page grows no wider (docs/09 P155-4).
+   Each slide keeps its own display and loses what set it beside the others:
+   a width that is a share of the strip, a float, a translation, a margin to
+   one side. */
+[data-webshot-unrolled='true']:not([data-webshot-hidden='true']) {
+    display: block !important;
+    overflow: visible !important;
+    height: auto !important;
+    max-height: none !important;
+    scroll-snap-type: none !important;
+    white-space: normal !important;
+}
+[data-webshot-unrolled='true'] > :not([data-webshot-hidden='true']) {
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+    float: none !important;
+    transform: none !important;
+}
+/* A block whose lines the page set a letter or two wide beside floats that
+   hang out of an earlier box, cleared below them in clean mode, where
+   `render/flow.reflow` measured that this frees its lines (docs/09 P156-2). */
+[data-webshot-cleared='true']:not([data-webshot-hidden='true']) {
+    clear: both !important;
+}
+/* An inline box taller than a page that fills its line, made the block it
+   looks like in clean mode, so Chromium breaks it between lines rather than
+   cut it, a line and all, at each page's edge (docs/09 P156-3). */
+[data-webshot-unsliced='flow-root']:not([data-webshot-hidden='true']) {
+    display: flow-root !important;
+}
+[data-webshot-unsliced='flex']:not([data-webshot-hidden='true']) {
+    display: flex !important;
+}
+[data-webshot-unsliced='grid']:not([data-webshot-hidden='true']) {
+    display: grid !important;
+}
+[data-webshot-unsliced='table']:not([data-webshot-hidden='true']) {
+    display: table !important;
 }
 """
 
@@ -778,6 +831,46 @@ def _without_fragment(url: str) -> str:
     return url.split("#", 1)[0]
 
 
+#: A web archive's replay address: `/web/`, the snapshot's timestamp, a replay
+#: modifier or none, and the archived page's own address. The modifiers say
+#: how to serve one snapshot (`if_` without the archive's toolbar, `id_` as
+#: archived, `im_`, `js_` and `cs_` as an image, a script or a style sheet),
+#: not which page it is.
+_REPLAY_ADDRESS = re.compile(
+    r"^(?P<archive>[a-z][a-z0-9+.-]*://[^/]+/(?:[^/]+/)*?web/)"
+    r"(?P<timestamp>\d{1,14})(?P<modifier>(?:if|id|im|js|cs)_)?/(?P<page>.+)$",
+    re.IGNORECASE,
+)
+
+
+def same_address(first: str, second: str) -> bool:
+    """Whether two addresses are one page, for the lazy-load pass (P120-4).
+
+    A change of fragment alone is a page marking where the reader is. So is a
+    web archive's replay that rewrites its own address from `/web/<ts>if_/<url>`
+    to `/web/<ts>/<url>`: the same snapshot of the same page, served another
+    way. It was read as a site appending its next article, and the pass
+    stopped at its third step on a page that was still loading (docs/09
+    P157-2). Only the modifier may come or go: another timestamp is another
+    snapshot, and another archived address another page.
+    """
+    first, second = _without_fragment(first), _without_fragment(second)
+    if first == second:
+        return True
+    one, other = _REPLAY_ADDRESS.match(first), _REPLAY_ADDRESS.match(second)
+    if one is None or other is None:
+        return False
+    if [one["archive"], one["timestamp"], one["page"]] != [
+        other["archive"],
+        other["timestamp"],
+        other["page"],
+    ]:
+        return False
+    # Added or dropped, not swapped for another: `if_` to `id_` asks for the
+    # snapshot as archived, not as replayed, which is not the page re-addressed.
+    return not (one["modifier"] and other["modifier"])
+
+
 @dataclass(frozen=True, slots=True)
 class FrameStall:
     """What the page could see when no frame came within `FRAME_TIMEOUT_S` of a scroll.
@@ -942,13 +1035,14 @@ async def scroll_to_load(
         elif (
             href is not None
             and loaded_url is not None
-            and _without_fragment(href) != _without_fragment(loaded_url)
+            and not same_address(href, loaded_url)
         ):
             # A news site appends its next article as the window nears the end
             # of one and puts that article's address and title on the page:
             # the capture printed ten articles under the tenth one's title and
             # address (docs/09 P120-4). A change of fragment alone is a page
-            # marking where the reader is, and scrolling goes on.
+            # marking where the reader is, and an archive's replay re-addressing
+            # its own snapshot is the same page (P157-2): scrolling goes on.
             ended = "navigated"
             navigated_url = href
             navigated_title = state.get("title")
@@ -1557,23 +1651,28 @@ async def hide_elements(page: Page, selectors: Sequence[str], reason: str) -> in
     return hidden
 
 
-#: Clean mode's removal of page chrome, and its two exceptions (docs/09
-#: P132-1). An element its rules match is kept, with every element the rules
+#: Clean mode's removal of page chrome, and its exceptions (docs/09 P132-1,
+#: P156-1). An element its rules match is kept, with every element the rules
 #: match around it, when it is the content region or holds it
 #: (`data-webshot-root`, which `--selector` and the auto-selector set): a
 #: think tank's theme classes the wrapper around its article and the
 #: article's sidebar `sidebar`, `--selector` named the article inside it,
-#: and the capture printed an empty page. And when it holds a visible `<h1>`
+#: and the capture printed an empty page. When it holds a visible `<h1>`
 #: and more than `share` of the text the page would print with it kept: what
 #: holds the page's heading and most of its words is the page, whatever its
-#: class says. Both are measured before anything is printed, on the page as
-#: a reader saw it, and text the capture has already marked to leave out (the
+#: class says. When it holds the page's first visible `<h1>` and no visible
+#: `<h1>` would print without it: what holds the page's only title is its
+#: masthead. And when it is one of the page's header or navigation elements
+#: (`bylineRules`) that holds an author the page declares (`names`) who would
+#: print nowhere else, between that title and the text after it: that is its
+#: byline. All are measured before anything is printed, on the page as a
+#: reader saw it, and text the capture has already marked to leave out (the
 #: content selector's siblings, a consent dialog) is not counted.
 #:
 #: Answers what it hid, what it kept and why, and the outermost elements it
 #: hid that held the most text, for the empty-capture warning to name.
 HIDE_NOISE_JS = (
-    r"""({selectors, words, share}) => {"""
+    r"""({selectors, words, share, names, bylineRules}) => {"""
     + SEEN_HEADING_SCRIPT
     + NOISE_RULES_JS
     + r"""
@@ -1584,11 +1683,11 @@ HIDE_NOISE_JS = (
         return element.localName + (element.id ? `#${element.id}` : cls ? `.${cls}` : '');
     };
     const unrendered = new Set(['script', 'style', 'noscript', 'template']);
-    // The letters and digits a reader sees in `scope`, outside `skip` and
-    // outside what the capture already marked to leave out.
-    const characters = (scope, skip) => {
+    // Each text node a reader sees in `scope`, in document order, outside
+    // `skip` and outside what the capture already marked to leave out, given
+    // to `visit` until it answers true.
+    const shownTexts = (scope, skip, visit) => {
         const shown = new Map();
-        let count = 0;
         const walker = document.createTreeWalker(scope, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
             acceptNode: node => {
                 if (node.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
@@ -1603,9 +1702,21 @@ HIDE_NOISE_JS = (
             if (!shown.has(parent)) {
                 shown.set(parent, parent.checkVisibility({checkOpacity: true, checkVisibilityCSS: true}));
             }
-            if (shown.get(parent)) count += node.data.replace(/[^\p{L}\p{N}]/gu, '').length;
+            if (shown.get(parent) && visit(node)) return;
         }
+    };
+    const squash = text => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+    // The letters and digits a reader sees in `scope`, outside `skip`.
+    const characters = (scope, skip) => {
+        let count = 0;
+        shownTexts(scope, skip, node => { count += squash(node.data).length; });
         return count;
+    };
+    // The same letters and digits, lower-cased and run together.
+    const squashedText = (scope, skip) => {
+        const parts = [];
+        shownTexts(scope, skip, node => { parts.push(squash(node.data)); });
+        return parts.join('');
     };
     const kept = new Map();
     const keep = (element, why, held) => {
@@ -1641,6 +1752,66 @@ HIDE_NOISE_JS = (
             if (!weighed.has(outermost)) weighed.set(outermost, characters(outermost, skip));
             const inside = weighed.get(outermost);
             if (total > 0 && inside > share * total) keep(chain[0], 'heading', [inside, total]);
+        }
+    }
+    // Whether `node` would print: nothing the rules match and the capture
+    // does not keep holds it.
+    const printing = node => {
+        for (let up = node; up; up = up.parentElement) {
+            if (matched.has(up) && !kept.has(up)) return false;
+        }
+        return true;
+    };
+    const innermost = node => {
+        for (let up = node; up; up = up.parentElement) {
+            if (matched.has(up) && !kept.has(up)) return up;
+        }
+        return null;
+    };
+    // The page's title, its first visible `<h1>`, when no visible `<h1>`
+    // would print without it: a site's masthead `<nav>` held its only one,
+    // over its authors and its date, and the PDF began at the first
+    // paragraph (docs/09 P156-1). A site header holding the site's name is
+    // still removed where the article's own `<h1>` prints beside it.
+    if (headings.length && !headings.some(printing)) {
+        keep(innermost(headings[0]), 'title', null);
+    }
+    // The authors the page declares that the print would show nowhere: an
+    // element of the page's header or navigation that holds one of them,
+    // between the title that prints and the first text after it that no
+    // rule matches, is the page's byline. A site header before the title is
+    // not, though it holds the publisher a page may declare as its author,
+    // nor a bar of links after the text.
+    const title = headings.find(printing);
+    const wanted = names.map(squash).filter(name => name.length > 1);
+    if (title && wanted.length) {
+        const printed = squashedText(document.body, new Set([...matched.keys()].filter(other => !kept.has(other))));
+        const lost = wanted.filter(name => !printed.includes(name));
+        if (lost.length) {
+            let next = null;
+            shownTexts(document.body, new Set(matched.keys()), node => {
+                if (!squash(node.data) || title.contains(node)
+                    || !(title.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)) return false;
+                next = node;
+                return true;
+            });
+            const between = element => !element.contains(title)
+                && (title.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING)
+                && (!next || (!element.contains(next)
+                    && (element.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING)));
+            const holders = [...matched]
+                .filter(([element, rule]) => bylineRules.includes(rule) && !kept.has(element)
+                    && !marked(element) && between(element))
+                .map(([element]) => element)
+                .filter(element => {
+                    const text = squashedText(element, new Set());
+                    return lost.some(name => text.includes(name));
+                });
+            for (const element of holders) {
+                if (!holders.some(other => other !== element && element.contains(other))) {
+                    keep(element, 'byline', null);
+                }
+            }
         }
     }
     const hidden = [];
@@ -1684,9 +1855,11 @@ class NoiseBox:
     rule: str
     #: The letters and digits of text it showed, where measured.
     characters: int | None = None
-    #: For one kept: `root` (it holds the content region) or `heading` (it
-    #: holds a visible `<h1>` and most of the text), and the text the page
-    #: would print with it kept, when that was measured.
+    #: For one kept: `root` (it holds the content region), `heading` (it
+    #: holds a visible `<h1>` and most of the text), `title` (it holds the
+    #: page's only title that would print) or `byline` (it holds an author
+    #: the page declares), and the text the page would print with it kept,
+    #: when that was measured.
     why: str = ""
     total: int | None = None
 
@@ -1711,13 +1884,16 @@ async def hide_noise(
     page: Page,
     selectors: Sequence[str] = tuple(NOISE_SELECTORS),
     words: Sequence[str] = NOISE_CLASS_WORDS,
+    authors: Sequence[str] = (),
 ) -> NoiseRemoval:
     """Mark the page chrome clean mode removes, keeping what is the page.
 
     `selectors` and `words` are clean mode's rules: `NOISE_SELECTORS` (and a
-    watch page's own), and `NOISE_CLASS_WORDS`. Each element marked records
-    `noise` as its reason, as `hide_elements` records one. Run after the
-    content region is isolated, whose root it keeps (`HIDE_NOISE_JS`).
+    watch page's own), and `NOISE_CLASS_WORDS`. `authors` are the names the
+    page declares (`DiscoveredMetadata.declared_names`), whose byline is
+    kept. Each element marked records `noise` as its reason, as
+    `hide_elements` records one. Run after the content region is isolated,
+    whose root it keeps (`HIDE_NOISE_JS`).
     """
     if not selectors and not words:
         return NoiseRemoval()
@@ -1727,6 +1903,8 @@ async def hide_noise(
             "selectors": list(selectors),
             "words": list(words),
             "share": NOISE_CONTENT_SHARE,
+            "names": list(authors),
+            "bylineRules": list(BYLINE_RULES),
         },
     )
     return NoiseRemoval(
@@ -1762,6 +1940,16 @@ def kept_noise_message(removal: NoiseRemoval) -> str | None:
     for box in removal.kept:
         if box.why == "root":
             reason = "it holds the content region"
+        elif box.why == "title":
+            reason = (
+                "it holds the page's title, its first visible <h1>, and no other "
+                "<h1> would print"
+            )
+        elif box.why == "byline":
+            reason = (
+                "it holds an author the page declares, between its title and "
+                "its text, whom the print would show nowhere else"
+            )
         elif box.characters is not None and box.total:
             reason = (
                 f"it holds a visible <h1> and {box.characters / box.total:.0%} "
@@ -1770,9 +1958,14 @@ def kept_noise_message(removal: NoiseRemoval) -> str | None:
         else:
             reason = "it holds a visible <h1> and most of the page's text"
         parts.append(f"{box.name} (matched by {box.rule}: {reason})")
+    because = (
+        "each is the page's content"
+        if all(box.why in ("root", "heading") for box in removal.kept)
+        else "each is the page's content, its title or its byline"
+    )
     return (
         f"Kept {len(removal.kept)} element(s) clean mode would have removed as "
-        f"page chrome, because each is the page's content: {'; '.join(parts)}."
+        f"page chrome, because {because}: {'; '.join(parts)}."
     )
 
 
