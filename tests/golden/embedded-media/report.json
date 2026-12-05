@@ -89,5 +89,6 @@
     "1 request for the page's resources failed (texttrack 1), so the PDF and the bundle may lack what it would have loaded."
   ],
   "manifest_sha256": "<not compared>",
-  "exit_code": 0
+  "exit_code": 0,
+  "removed_elements": []
 }

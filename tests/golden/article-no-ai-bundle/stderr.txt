@@ -1,7 +1,7 @@
 INFO: Opening file://<REPO>/tests/fixtures/professional_page.html
 INFO: Loading lazy content (up to 100 scroll steps)...
 INFO: Lazy-load pass finished after 5 step(s).
-INFO: Removed 4 non-document element(s).
+INFO: Removed 4 non-document element(s): div.cookie-consent (matched by [aria-label*='cookie' i]: 8 words); nav (matched by nav: 3 words); footer (matched by body > footer: 3 words); header (matched by body > header: 2 words).
 INFO: Rendering PDF...
 INFO: Created <OUT>/article-no-ai-bundle.pdf (2 pages, <SIZE> KB)
 INFO: Wrote capture report to <OUT>/report.json

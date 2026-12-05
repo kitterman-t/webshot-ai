@@ -148,6 +148,20 @@ delivered was printed, which in clean mode can be a second render, and
 leave out what failed while the checks on the print printed the page again
 (docs/09 P123-6).
 
+`removed_elements` lists each box the capture removed as not the document,
+outermost, in document order: a consent dialog (both modes), clean mode's page
+furniture and overlays, and what `--exclude` named. Where a content region was
+chosen, only the boxes inside it: what lay beside it was left out by the
+choice, which `content_selector` records. Each has its `name`, the
+`reason` that marked it (`consent`, `noise`, `overlay`, `exclude`), the `rule`
+that matched it, the `words` it showed as a reader saw the page, how many of
+those were `link_words`, and the `frames` it held, whose text is not counted.
+A box the page's print stylesheet shows anyway is not removed and not listed
+(docs/09 P128). It is null where nothing was measured: a failed run, the
+protected viewer, and a capture whose removals could not be read, which a
+warning names. The log names the same boxes, the most words first (docs/09
+P146-1).
+
 **Delivered in Phase 4** with these field names (docs/09 P4-5):
 `schema_version: "2"`, the v2.2 keys unchanged, plus `timings` (seconds per
 pipeline stage — a stage a run never entered is absent), `counts` (typed, and
@@ -376,7 +390,12 @@ there with its reason, and the run's job summary lists every skip.
    as item 16 bounds it, and prints the page again (docs/09 P123-6), and,
    where that measurement could not be made, a fixed bar along the window's
    top or bottom edge (docs/09 P135-1).
-   `faithful` mode hides nothing else. The number of elements hidden is logged. Capture is an act of record — what was altered must be
+   `faithful` mode hides nothing else. Each element removed is logged by
+   name with the rule that matched it and the words it showed as a reader saw
+   the page, and the `--report` lists them (§2.3); a box clean mode removed
+   as page chrome or an overlay that showed 50 or more words outside links
+   MUST be a manifest warning naming it, since the PDF and the bundle lack
+   that text (docs/09 P146-1). Capture is an act of record — what was altered must be
    declared (docs/09 P79).
 6. **Frames and shadow roots:** the snapshot is the page's flat tree. Every
    open shadow root, and the document of every frame the page can script
@@ -491,7 +510,10 @@ there with its reason, and the run's job summary lists every skip.
     (P16-11). Any other such box MUST be its own warning, naming the box, in
     the page and in every frame that prints, whatever its origin (P16-18).
     Text in such a frame that the page's edge cuts is counted in the
-    page-edge warning, which then names the frame (P16-19).
+    page-edge warning, which then names the frame (P16-19), except in an
+    invisible reCAPTCHA's anchor frame, whose badge its script parks past the
+    window's edge on purpose and whose words are the bot check's notice
+    (P146-2).
     Text hidden from the screen as well, by an `overflow: hidden` box or in a
     box parked off the page, is not a loss and MUST NOT be counted (docs/09
     P16-8, P16-15).

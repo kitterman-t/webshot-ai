@@ -1167,6 +1167,31 @@ class ReportCounts(_Contract):
     failed_requests: int | None = None
 
 
+class RemovedElement(_Contract):
+    """One box the capture removed as not the document (docs/09 P146-1).
+
+    The outermost boxes still left out once the print decided what it shows:
+    a consent dialog, clean mode's page furniture and overlays, and what
+    `--exclude` named. The words are those the box showed as a reader saw the
+    page, before any print stylesheet hid it.
+    """
+
+    #: `element#id` or `element.class`, as the warnings name a box.
+    name: str
+    #: The rule's kind: `consent`, `noise` (clean mode's page furniture),
+    #: `overlay` (clean mode's) or `exclude`.
+    reason: str
+    #: What matched it: a noise selector or class-name word, the consent
+    #: manager, the `--exclude` selector. Empty for an overlay.
+    rule: str
+    #: Runs of letters and digits it showed.
+    words: int
+    #: Of `words`, those inside a link.
+    link_words: int
+    #: The frames it held that laid out a box; their text is not in `words`.
+    frames: int
+
+
 class PageCountInvariant(_Contract):
     """spec §2.2's protected-path invariant: pages == source + appendix."""
 
@@ -1253,6 +1278,13 @@ class QaReport(_Contract):
     manifest_sha256: str | None
     #: The code this run exits with, from the spec §3 taxonomy.
     exit_code: int
+    #: Every box the capture removed as not the document, in document order
+    #: (`RemovedElement`). Null when nothing was measured: a failed run, the
+    #: protected viewer, which removes nothing by these rules, or a page whose
+    #: removals could not be read, which a warning names. Optional, because a
+    #: report written before it existed says schema v2 as well, and an
+    #: additive field is optional or the version moves (docs/09 P8-62).
+    removed_elements: list[RemovedElement] | None = None
     #: Why the run failed, and **absent entirely when it did not** — the same
     #: way `timings` omits a stage a run never entered. Its presence is the
     #: machine-readable "this capture did not happen"; a null on every

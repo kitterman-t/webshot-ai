@@ -18,6 +18,15 @@ which records the measurements behind each change.
 
 ### Added
 
+- **Every element a capture removes is named, with the words it held.** The
+  log said "Removed 2 non-document element(s)" of a blog post whose two reader
+  comments clean mode had removed, and nothing else. Each box the consent rule,
+  clean mode's furniture and overlay rules or `--exclude` removed is now named
+  in the log with the rule that matched it and the words it showed, the
+  `--report` lists them as `removed_elements`, and a box clean mode removed
+  that showed 50 or more words outside links is a manifest warning. Clean
+  mode's rules are unchanged. See docs/09 P146-1.
+
 - **A warning for a page that declares an article the capture does not
   hold.** A page served without its article still declares it in JSON-LD: a
   think tank's post and a compliance article each printed a newsletter popup,
@@ -530,6 +539,22 @@ which records the measurements behind each change.
 
 ### Fixed
 
+- **An invisible reCAPTCHA badge is no longer "text cut off".** Its script
+  parks the badge past the window's edge on purpose, and a blog's comment form
+  drew the one clipping warning of a capture that lost nothing. The clipping
+  check passes over the anchor frame of an invisible reCAPTCHA; the "I'm not
+  a robot" box is still measured. See docs/09 P146-2.
+- **A newer Tesseract no longer fails the golden corpus on its
+  confidences.** Tesseract 5.5.5 moved the confidence of every word it read
+  on the protected-viewer pages, and nothing else. The portable profile
+  compared the published TSVs and each chunk's `ocr_confidence` byte for
+  byte, so every webshot-ai pull request failed, and the check called it a
+  real output change. That profile now masks a TSV's rows below its header,
+  and each OCR chunk's text and confidence. A new check, on every profile,
+  holds each page's words, text, confidence and count to its TSV, each
+  chunk to its page, and the manifest's counts to the pages. The check's
+  closing line no longer says that what is left must be a real change. See
+  docs/09 P149 and P154.
 - **Clean mode wraps a long address a print stylesheet writes after a
   link.** A stylesheet's `a[href]::after { content: " (" attr(href) ")" }`
   set an archive's long addresses with no break in them, and they ran past

@@ -15,6 +15,7 @@ import html
 import http.server
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 from playwright.async_api import async_playwright
@@ -24,7 +25,12 @@ from conftest import serve
 from webshot.capture.prepare import release_clamped_text
 from webshot.cli import main
 from webshot.config import CaptureOptions
-from webshot.render.clipping import PrintClipping, clipping_warnings, find_clipped_text
+from webshot.render.clipping import (
+    INVISIBLE_RECAPTCHA,
+    PrintClipping,
+    clipping_warnings,
+    find_clipped_text,
+)
 
 FRAMED_OVERFLOW = Path(__file__).parent / "fixtures" / "print_overflow_framed.html"
 
@@ -243,3 +249,89 @@ def test_a_framed_overflow_capture_names_the_frame(tmp_path: Path) -> None:
     assert 'in iframe[title="Appointment form"]' in found[0]
     rendered = "".join(p.extract_text() for p in PdfReader(str(output)).pages)
     assert "FRAMEEDGEBASELINEALPHA" in rendered
+
+
+#: Google's anchor frame for a reCAPTCHA, served in the test by a route: no
+#: request leaves the machine.
+RECAPTCHA_ANCHOR = (
+    "https://www.google.com/recaptcha/api2/anchor?ar=1&k=fixture-key&hl=en"
+    "&size={size}&cb=fixture"
+)
+BADGE_FRAME = (
+    "<!doctype html><body style='margin:0;font:13px/1.4 Helvetica'>"
+    "<div style='width:256px;white-space:nowrap'>protected by reCAPTCHA "
+    "Privacy - Terms</div></body>"
+)
+
+
+def _badge_page(size: str) -> str:
+    """A comment form with an invisible reCAPTCHA's badge, placed as its script
+    places it: fixed to the window's corner, mostly past the right edge."""
+    return (
+        "<!doctype html><title>Comments</title><p>Post a comment.</p>"
+        '<div class="grecaptcha-badge" style="position:fixed;bottom:14px;'
+        'right:-186px;width:256px;height:60px">'
+        f'<iframe title="reCAPTCHA" src="{RECAPTCHA_ANCHOR.format(size=size)}" '
+        'style="width:256px;height:60px;border:0"></iframe></div>'
+    )
+
+
+async def _measure_badge(size: str) -> PrintClipping:
+    options = CaptureOptions(source="fixture", output=Path("unused.pdf"))
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch()
+        try:
+            context = await browser.new_context(
+                viewport={"width": 1440, "height": 1000}
+            )
+
+            async def route(route: Any) -> None:
+                if route.request.url.startswith("https://www.google.com/recaptcha/"):
+                    await route.fulfill(body=BADGE_FRAME, content_type="text/html")
+                else:
+                    await route.abort()
+
+            await context.route("https://**/*", route)
+            page = await context.new_page()
+            await page.set_content(_badge_page(size))
+            await page.wait_for_load_state("load")
+            await page.emulate_media(media="print")
+            return await find_clipped_text(page, options)
+        finally:
+            await browser.close()
+
+
+@pytest.mark.browser
+def test_an_invisible_recaptcha_badge_is_not_text_cut_off() -> None:
+    """Its words are the bot check's notice, placed past the edge on purpose (P146-2)."""
+    clipping = asyncio.run(_measure_badge("invisible"))
+    assert clipping.elements == 0
+    assert clipping_warnings(clipping) == []
+
+
+@pytest.mark.browser
+def test_the_same_frame_placed_in_the_page_is_still_measured() -> None:
+    """Only the invisible badge is passed over: the check sees this frame's cut."""
+    clipping = asyncio.run(_measure_badge("normal"))
+    assert clipping.elements >= 1
+    assert (
+        clipping.sample is not None and 'iframe[title="reCAPTCHA"]' in clipping.sample
+    )
+
+
+@pytest.mark.parametrize(
+    ("url", "invisible"),
+    [
+        (RECAPTCHA_ANCHOR.format(size="invisible"), True),
+        ("https://www.google.com/recaptcha/enterprise/anchor?k=x&size=invisible", True),
+        ("https://www.recaptcha.net/recaptcha/api2/anchor?size=invisible&k=x", True),
+        (RECAPTCHA_ANCHOR.format(size="normal"), False),
+        (RECAPTCHA_ANCHOR.format(size="invisiblex"), False),
+        ("https://www.google.com/recaptcha/api2/bframe?k=x&size=invisible", False),
+        ("https://example.test/recaptcha/api2/anchor?size=invisible", False),
+    ],
+)
+def test_only_the_invisible_anchor_frame_is_named_a_badge(
+    url: str, invisible: bool
+) -> None:
+    assert bool(INVISIBLE_RECAPTCHA.match(url)) is invisible

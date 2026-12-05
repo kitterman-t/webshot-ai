@@ -83,5 +83,39 @@
   "failed_requests": [],
   "warnings": [],
   "manifest_sha256": "<not compared>",
-  "exit_code": 0
+  "exit_code": 0,
+  "removed_elements": [
+    {
+      "name": "header",
+      "reason": "noise",
+      "rule": "body > header",
+      "words": 2,
+      "link_words": 0,
+      "frames": 0
+    },
+    {
+      "name": "nav",
+      "reason": "noise",
+      "rule": "nav",
+      "words": 3,
+      "link_words": 0,
+      "frames": 0
+    },
+    {
+      "name": "div.cookie-consent",
+      "reason": "noise",
+      "rule": "[aria-label*='cookie' i]",
+      "words": 8,
+      "link_words": 0,
+      "frames": 0
+    },
+    {
+      "name": "footer",
+      "reason": "noise",
+      "rule": "body > footer",
+      "words": 3,
+      "link_words": 0,
+      "frames": 0
+    }
+  ]
 }

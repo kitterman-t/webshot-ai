@@ -83,5 +83,6 @@
   "failed_requests": [],
   "warnings": [],
   "manifest_sha256": "<not compared>",
-  "exit_code": 0
+  "exit_code": 0,
+  "removed_elements": []
 }
