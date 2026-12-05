@@ -24853,6 +24853,7 @@ The fixture's text is the corpus's own. In `tests/test_golden.py`:
 - A `.tsv` that `content.json` does not name is not masked. A TSV column, a
   chunk's id or kind, a manifest warning, the page segmentation mode, and a
   missing TSV each still fail portable.
+
 ## P150 — six watch pages: a commenter in the footer, a blank page, a cut chapter strip and an avatar's reading (2026-12-04)
 
 A run captured six videos' watch pages with the defaults (P120-6's
@@ -25115,6 +25116,7 @@ The tests:
   px avatar and a 150 by 85 px thumbnail; `tests/test_ocr_layer.py` reads
   both with an engine that returns two tokens at 72.63, and then two
   letters at 83.28. Both cases failed on the code before this change.
+
 ## P155 — text the bundle held and the PDF did not: an accordion whose ids hold spaces, tab panels folded to no height, a carousel's other slides (2026-12-04)
 
 Three public pages, captured in clean mode, each exited 0 with a PDF that
@@ -25415,6 +25417,7 @@ only the page-wide share's.
   many characters it has. Captions too short to hold a run are said to be
   missing from the PDF and never "in neither", in the warning and end to end
   on the captions fixture, whose bundle holds every caption.
+
 ## P157 — a replay script's frame getter, a replay's own address, warnings about what nobody sees, and OCR labels laid over each other (2026-12-04)
 
 Four defects from one session saving public web pages, two of them through
@@ -25572,6 +25575,7 @@ reproduced by a synthetic fixture, and each fixture fails on master's code.
   draw something else is not seen by the round trip.
 - A text layer that two pictures share only at the printed width, and one
   whose box the page replaced with its picture.
+
 ## P156 — a masthead clean mode removed, a line squeezed beside floats, and a line cut at a page break (2026-12-04)
 
 One capture session's public pages, on master at 8ca7c2a1, gave three
