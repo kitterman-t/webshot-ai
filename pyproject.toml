@@ -62,7 +62,7 @@ dependencies = [
     # 6.21.4 cleared 7 advisories against 6.21.2 (docs/09 P112). 7.1.1 is the
     # floor: it bounds inline images, page labels and cross-reference streams,
     # and from 7.1 `add_outline_item` takes its fields by keyword (docs/09 P142).
-    "pypdf>=7.1.1,<8",
+    "pypdf>=7.2.0,<8",
     # Reads a PDF as a viewer draws it: every object in paint order with its
     # bounds and colour, and every character's box, which pypdf does not
     # give. The covered-text check needs both from the PDF Chromium printed
