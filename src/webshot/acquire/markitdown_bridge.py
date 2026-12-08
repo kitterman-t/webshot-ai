@@ -382,6 +382,27 @@ class _BookPictures:
     archive: zipfile.ZipFile
     warnings: list[str] = dataclasses.field(default_factory=list)
 
+    def chapter(self, filename: str | None, data: bytes) -> str | None:
+        """The book's path for the chapter MarkItDown handed over, or None.
+
+        MarkItDown gives each chapter's file name alone: 0.1.10 reads the
+        chapter into a nameless `BytesIO`, where 0.1.9's stream still carried
+        its path inside the book (docs/09 P10-34).  A chapter names its
+        pictures relative to its own folder, so the path is found again: the
+        one file in the book with that name and those bytes.  Two such files
+        in different folders cannot be told apart, and give None.
+        """
+        if not filename:
+            return None
+        found = {
+            info.filename
+            for info in self.archive.infolist()
+            if posixpath.basename(info.filename) == filename
+            and info.file_size == len(data)
+            and self.archive.read(info) == data
+        }
+        return found.pop() if len(found) == 1 else None
+
     def picture(self, src: str, chapter: str) -> tuple[str | None, str]:
         path = posixpath.normpath(
             posixpath.join(posixpath.dirname(chapter), unquote(urlsplit(src).path))
@@ -1921,16 +1942,20 @@ class _TextHtmlConverter(HtmlConverter):
             _number_word_lists(soup, word_lists)
         # Before the attributes are encoded: a placeholder quotes the alt text
         # as text, which markdownify then encodes once.
-        chapter = getattr(file_stream, "name", None) if self.book else None
+        chapter = self.book.chapter(stream_info.filename, data) if self.book else None
         said = [] if decoded.warning is None else [decoded.warning]
-        said += _pictures_as_data(
-            soup, self.book, chapter if isinstance(chapter, str) else None
-        )
+        if self.book is not None and chapter is None:
+            said.append(
+                "this chapter is not the one file in the book by its name and "
+                "content, so the pictures it names by path are not shown"
+            )
+        said += _pictures_as_data(soup, self.book, chapter)
         # MarkItDown's EPUB reader keeps only each chapter's Markdown, so a
         # chapter says what it could not carry through the book, by its name:
         # a chapter whose encoding was guessed is named there (docs/09 P38).
         if self.book is not None:
-            self.book.warnings += [f"{chapter}: {w}" for w in said]
+            named = chapter or stream_info.filename or "a chapter"
+            self.book.warnings += [f"{named}: {w}" for w in said]
         _attributes_as_text(soup)
         body = soup.find("body")
         target = body if body else soup

@@ -217,6 +217,87 @@ def test_a_books_pictures_are_read_from_the_book() -> None:
     ]
 
 
+def _two_chapter_book(path: Path, first: str, second: str) -> tuple[bytes, bytes]:
+    """`a/chapter.xhtml` and `b/chapter.xhtml`, each naming the `pic.png` beside it.
+
+    Returns the two pictures, `a`'s then `b`'s.
+    """
+    import zipfile
+
+    from tools.fixtures.office import _EPUB_CONTAINER
+
+    pictures = (_png((200, 30, 30), "PNG"), _png((30, 30, 200), "PNG"))
+    opf = """<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:identifier id="id">urn:uuid:webshot-two-chapters</dc:identifier>
+    <dc:title>Two Chapters</dc:title>
+  </metadata>
+  <manifest>
+    <item id="a" href="a/chapter.xhtml" media-type="application/xhtml+xml"/>
+    <item id="b" href="b/chapter.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine><itemref idref="a"/><itemref idref="b"/></spine>
+</package>
+"""
+
+    def chapter(text: str) -> str:
+        return (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>C</title>'
+            f'</head><body><p>{text}</p><p><img src="pic.png" alt="{text}"/></p>'
+            "</body></html>\n"
+        )
+
+    with zipfile.ZipFile(path, "w") as book:
+        book.writestr("mimetype", "application/epub+zip", zipfile.ZIP_STORED)
+        book.writestr("META-INF/container.xml", _EPUB_CONTAINER)
+        book.writestr("OEBPS/content.opf", opf)
+        book.writestr("OEBPS/a/chapter.xhtml", chapter(first))
+        book.writestr("OEBPS/a/pic.png", pictures[0])
+        book.writestr("OEBPS/b/chapter.xhtml", chapter(second))
+        book.writestr("OEBPS/b/pic.png", pictures[1])
+    return pictures
+
+
+def test_chapters_of_one_name_each_read_the_pictures_beside_them(
+    tmp_path: Path,
+) -> None:
+    """MarkItDown 0.1.10 hands a chapter over by its file name alone, so the
+    chapter's folder is found again by name and bytes (docs/09 P10-34)."""
+    _requires("markitdown")
+    from webshot.acquire.markitdown_bridge import to_markdown
+
+    path = tmp_path / "two.epub"
+    red, blue = _two_chapter_book(path, "Chapter in a", "Chapter in b")
+    converted = to_markdown(path, suffix=".epub")
+    markdown = converted.markdown
+    red_at = markdown.index(base64.b64encode(red).decode())
+    blue_at = markdown.index(base64.b64encode(blue).decode())
+    assert markdown.index("Chapter in a") < red_at < markdown.index("Chapter in b")
+    assert markdown.index("Chapter in b") < blue_at
+    assert converted.warnings == ()
+
+
+def test_chapters_that_cannot_be_told_apart_say_so(tmp_path: Path) -> None:
+    """Two chapters of one name and the same bytes in different folders: which
+    folder each picture is in cannot be known, so neither is guessed."""
+    _requires("markitdown")
+    from webshot.acquire.markitdown_bridge import to_markdown
+
+    path = tmp_path / "twins.epub"
+    red, blue = _two_chapter_book(path, "Twin", "Twin")
+    converted = to_markdown(path, suffix=".epub")
+    for picture in (red, blue):
+        assert base64.b64encode(picture).decode() not in converted.markdown
+    assert converted.warnings[:2] == (
+        "chapter.xhtml: this chapter is not the one file in the book by its "
+        "name and content, so the pictures it names by path are not shown",
+        "chapter.xhtml: a picture (\u201cTwin\u201d) is not in the page: it "
+        "names pic.png, a path the page cannot reach.",
+    )
+
+
 def test_alt_text_in_a_placeholder_is_still_text() -> None:
     """The placeholder quotes the alt text as page text, so the P28 encoding
     applies to it once, all the way to the page: no element, no reference
