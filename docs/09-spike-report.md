@@ -5579,6 +5579,35 @@ models have loaded, still reaches the per-asset handler as RapidOCR's
 true on 3.9.2. It is not this bump's change, and it is not fixed here. P90
 fixes it.
 
+### P10-34 — MarkItDown 0.1.10 hands an EPUB chapter over without its path (2026-12-08)
+
+Dependabot's bump of markitdown from 0.1.9 to 0.1.10 (webshot-ai#172) failed
+three tests on all six test legs: `test_a_books_pictures_are_read_from_the_book`
+(no picture drawn), `test_office_fixture_round_trips[epub4]` (each picture
+warning began `None:` where the chapter's path belonged) and
+`test_a_chapter_whose_encoding_was_guessed_is_named` (the same `None:`).
+
+The cause is one line of `EpubConverter.convert`. Up to 0.1.9 it handed each
+chapter to the HTML converter as `z.open(file)`, a `ZipExtFile` whose `name`
+is the chapter's path inside the book. 0.1.10 reads the chapter through its
+new archive limits and hands over `io.BytesIO(z.read_bytes(file))`, which has
+no name; the `StreamInfo` beside it carries `os.path.basename(file)`, in both
+versions. The bridge took the chapter's path from `file_stream.name` (P36),
+because a chapter names its pictures relative to its own folder, and its
+warnings by that path (P38). On 0.1.10 the path was `None`: every picture a
+book named by path became "a path the page cannot reach", and every chapter
+warning was named `None`.
+
+The path is now found again from what both versions pass: the one file in the
+book whose name is the `StreamInfo` file name and whose bytes are the
+chapter's. Two chapters of one name and the same bytes in different folders
+cannot be told apart; neither is guessed, and the chapter says so in a
+warning, named by its file name. Regression tests:
+`test_chapters_of_one_name_each_read_the_pictures_beside_them` (two
+`chapter.xhtml` in different folders, each with its own `pic.png`, which
+failed on 0.1.10 without the fix) and
+`test_chapters_that_cannot_be_told_apart_say_so`.
+
 ## P14 — a signed-in reading page, captured from a browser export (2026-09-06)
 
 Captures of a signed-in reading page, exported from the browser and captured for

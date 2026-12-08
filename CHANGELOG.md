@@ -552,6 +552,13 @@ which records the measurements behind each change.
 
 ### Fixed
 
+- **An EPUB's pictures are read from the book again on MarkItDown 0.1.10.**
+  MarkItDown 0.1.10 hands each chapter over by its file name alone, so every
+  picture a book named by a path inside it became a line saying "a path the
+  page cannot reach", and each chapter's warnings were named `None`. The
+  chapter's path is now found again by its name and bytes; a chapter that
+  cannot be told apart from another of the same name says so. See docs/09
+  P10-34.
 - **Clean mode keeps a masthead that holds the page's only title.** A site
   set its masthead as a `<nav>` holding the page's only `<h1>`, its authors
   and its date, and clean mode removed it as navigation: the PDF began at the
