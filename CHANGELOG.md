@@ -402,6 +402,15 @@ which records the measurements behind each change.
   text surface carries them where the page draws them, spelled straight as
   every curly quote is: `He said "no", then left.` docling-slim's floor is
   2.152.0. See docs/09 P144.
+- **docling-slim 2.156.0 and docling-core 2.110.0, and `content.json` is
+  stamped schema 1.13.0.** The new schema lets a track's cue have no start
+  and end time; WebShot's HTML backend makes no track, and nothing an inline
+  group's runs carry changed, so the stamp still names the whitespace
+  contract the runs follow. `content.json` differs by its stamp alone; every
+  other surface is unchanged in the golden corpus and the 219 HTML fixtures.
+  docling-slim's new reading of a list whose items have an inline
+  `list-style-type: none` cannot fire on a WebShot snapshot, which keeps no
+  `style` attribute. doclang moves to 0.11.0 with it. See docs/09 P143-4.
 - **docling-core 2.108.0, and `content.json` is stamped schema 1.12.0.** The
   new schema adds a track, a timed media transcript, which WebShot's HTML
   backend never makes, and changes nothing an inline group's runs carry, so

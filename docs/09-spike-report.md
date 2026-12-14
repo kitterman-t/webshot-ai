@@ -24186,6 +24186,58 @@ into content.json as tracks would change the bundle's layout, not land a
 dependency.
 
 
+### P143-4 — schema 1.13.0, read the same way (2026-12-14)
+
+Dependabot's update of docling-slim from 2.154.0 to 2.156.0 (webshot-ai
+#183) moves docling-core in the lock from 2.108.0 to 2.110.0 and doclang from
+0.10.1 to 0.11.0. docling-core 2.109's Markdown changes are P10-35's, landed
+with webshot-ai #182. 2.110 stamps schema 1.13.0, so the run failed the pin
+above, `assert '1.13.0' == '1.12.0'`, and the golden corpus in 24 of 26 cases
+by the same two lines each as before: content.json's `"version"` and its
+digest in manifest.json.
+
+**The upstream change.** Schema 1.13.0's history entry reads "TrackSource
+without start and end time: untimed cues". A `TrackSource`'s start and end
+time may now both be null, for a cue of a conversation or of a transcript
+whose timing is unknown, and its validator refuses one without the other.
+`compat` gains a 1.13 to 1.12 projector that drops each untimed source and
+otherwise only rewrites the stamp. The rest of 2.110 is DocLang and WebVTT:
+their serializers and DocLang's deserializer, which WebShot does not call.
+`INLINE_WHITESPACE_CONTRACT_VERSION` is still 1.11.0, and the Markdown,
+plain-text and DocTags serializers and the chunkers are 2.109's.
+
+docling-slim 2.155 and 2.156 change two things in the HTML backend, the
+only backend WebShot drives: an unordered list whose every item has an inline
+`list-style-type: none` and no text outside its own lists is no longer a
+list, and its lists stand in its place; and the inline `list-style-type`
+marker is read declaration by declaration rather than by a pattern. Both read
+an inline `style` attribute, and neither snapshot policy WebShot sanitizes
+with keeps one (the web snapshot keeps `id`, `lang`, `dir`, `title`, `role`
+and four `aria-` attributes; the Markdown adapter `id` and `class`), so
+neither can fire on WebShot's input. The rest is the VLM pipelines and
+their engines, the CLI, the JATS and PowerPoint backends, the reading-order
+and table-structure models, a layout cluster's code language and model
+downloads, none of which WebShot calls.
+
+**What WebShot writes.** The bridge with P10-35, run straight through the
+219 HTML fixtures and golden inputs that read as UTF-8, with 2.109.0 and with
+2.110.0 and docling-slim 2.156.0: content.md, content.txt, content.doctags,
+the chunk seeds and the warnings are the same on all 219, and content.json
+differs by its `"version"` line alone on all 219. None has a `tracks` key.
+docling-core 2.110.0 loads each 1.13.0 content.json with no warning, and
+writes 217 of them back as they were read. The other two
+(`declared_dates/permalinked_time.html` and `related_card_dates.html`) come
+back with a relative link's trailing slash dropped, `/notes/boiler-room/`
+read as `/notes/boiler-room`, and 2.109.0 does the same to their 1.12.0
+files: docling's `hyperlink` field parses a relative link as a path. That is
+not this bump's, and content.json itself holds the link as the page wrote it.
+
+**The change.** The pin moves to 1.13.0 with that reason, and the bridge does
+not change. The 24 goldens move by the stamp and content.json's digest,
+edited from HEAD as P143-3's were; under the portable profile each case's
+content.json digest equals the one CI's fresh 2.110.0 capture printed on the
+pull request, all 24.
+
 
 ## P144 — docling-slim 2.151 writes a quotation's marks from its markup alone (2026-11-30)
 
