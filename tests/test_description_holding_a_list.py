@@ -372,13 +372,19 @@ def test_a_description_with_no_term_and_no_text_is_placed_in_the_list(
     """docling dropped it, and its list with it. It is now read as docling
     reads any other description with no term and no text of its own: what it
     holds goes in the list in its place. content.md writes that list as
-    docling writes a `<ul>` in such a description, four columns in at the
-    margin, which a CommonMark reader takes for a code block (docs/09 P73-5);
-    the text is in every surface."""
-    markdown = "    - **Dorrow**\n        - Effen"
+    docling writes a `<ul>` in such a description. Up to docling-core 2.108
+    that was four columns in at the margin, which a CommonMark reader takes
+    for a code block (docs/09 P73-5); 2.109 hangs a list no item precedes on
+    an empty item, `-   - **Dorrow**`, which reads as the list it is, nested
+    as the page nests it, so docling's is kept (docs/09 P10-35). The text is
+    in every surface."""
+    markdown = "-   - **Dorrow**\n        - Effen"
     assert _section(result.markdown, "No term and no text") == markdown
-    assert "<pre>" in _reader().render(markdown)
-    assert "\n\n    - Dorrow\n        - Effen\n\n" in result.text
+    assert _reader().render(markdown) == (
+        "<ul>\n<li>\n<ul>\n<li><strong>Dorrow</strong>\n<ul>\n<li>Effen</li>\n"
+        "</ul>\n</li>\n</ul>\n</li>\n</ul>\n"
+    )
+    assert "\n\n-   - Dorrow\n        - Effen\n\n" in result.text
     assert markdown in [seed.text for seed in result.chunk_seeds]
 
 
@@ -500,7 +506,7 @@ def test_only_the_descriptions_lines_change(result: Any, monkeypatch: Any) -> No
         under("Torrow", "Ullen", "Vask"),
         ("insert", [], ["- Wemmet", "    - **Yollow**", "        - Zannet", ""]),
         ("insert", [], ["- Abble", "    - **Bresk**", "        - Cobben", ""]),
-        ("insert", [], ["", "    - **Dorrow**", "        - Effen"]),
+        ("insert", [], ["", "-   - **Dorrow**", "        - Effen"]),
         (
             "replace",
             ["    - **Hobben**", "        - **Jemmer**", "            - Kollow"],
@@ -671,7 +677,8 @@ def test_a_term_that_is_only_a_line_break_is_no_term(monkeypatch: Any) -> None:
     assert "\ue000" not in broken.document_json
     # All but content.json, whose origin is the hash of the page as given.
     assert _surfaces(broken)[1:] == _surfaces(empty)[1:]
-    assert broken.markdown == "# T\n\n    - **Ash**\n        - Birch\n"
+    # docling-core 2.109 hangs the list on an empty item (docs/09 P10-35).
+    assert broken.markdown == "# T\n\n-   - **Ash**\n        - Birch\n"
     _unfixed(monkeypatch)
     assert read("<dt><br></dt>").markdown == "# T\n"
 
