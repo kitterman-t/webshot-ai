@@ -335,10 +335,12 @@ def test_only_the_items_lines_change(result: Any, monkeypatch: Any) -> None:
     every such item's lines, numbers "Tallow" 7 as on the page, and puts the
     table cell's picture in its cell. 2.137 makes those items itself, and the
     serializers write each as P52's marked item is written, so two lines
-    change: the video's item takes its list's first line, and the table
-    cell's item has one space after its marker (docs/09 P52-7). Which
-    reading this docling gives is asked of it. Every other line, the item
-    with text and a picture included, is docling's."""
+    changed: the video's item took its list's first line, and the table
+    cell's item has one space after its marker (docs/09 P52-7). docling-core
+    2.109 hangs the video's item's list on an empty item itself, so only the
+    table cell's line changes (docs/09 P10-35). Which reading this docling gives is asked of
+    it. Every other line, the item with text and a picture included, is
+    docling's."""
     monkeypatch.setattr(docling_bridge, "mark_empty_items", lambda html: html)
     unmarked = extract(FIXTURE.read_text("utf-8"), []).markdown.split("\n")
     marked = result.markdown.split("\n")
@@ -377,8 +379,10 @@ def test_only_the_items_lines_change(result: Any, monkeypatch: Any) -> None:
         return
     assert replaced == [
         # docling makes nothing of a video, so the item holding it and a list
-        # is still none without the stand-in (P45, P52-1).
-        (["    - Wendle"], ["-   - Wendle"]),
+        # is still none without the stand-in (P45, P52-1). Since docling-core
+        # 2.109 its own reading hangs that list, which no item precedes, on an
+        # empty item, the line the marking writes, so the line no longer
+        # changes (docs/09 P10-35).
         # docling's own empty item in a cell is a bare marker, `- `, then its
         # picture's caption after a space of its own.
         (
@@ -387,6 +391,7 @@ def test_only_the_items_lines_change(result: Any, monkeypatch: Any) -> None:
         ),
     ]
     assert inserted == []
+    assert "-   - Wendle" in unmarked
 
 
 def test_the_held_item_probe_answers_what_docling_reads(monkeypatch: Any) -> None:

@@ -552,6 +552,19 @@ which records the measurements behind each change.
 
 ### Fixed
 
+- **A page with code in a list item extracts again on docling-core 2.109.**
+  docling-core 2.109 writes the code, pictures and tables a list item holds
+  as part of the item, which WebShot already does itself: extraction of any
+  page with code in a list item ended in a `RecursionError`, and an item
+  with no text of its own was written with a blank line after its marker,
+  which ends the item, so its picture read as a paragraph after the list.
+  WebShot now leaves those blocks to the list again and places them as
+  before; code that opens a nested item keeps its indentation, and code in a
+  table cell no longer reads as starting with its language's name. A list
+  with no item before it in its own list, as in a description with no term
+  and no text, was written four columns in, a code block to a CommonMark
+  reader; it is now hung on an empty item, as docling-core 2.109 writes it.
+  See docs/09 P10-35.
 - **An EPUB's pictures are read from the book again on MarkItDown 0.1.10.**
   MarkItDown 0.1.10 hands each chapter over by its file name alone, so every
   picture a book named by a path inside it became a line saying "a path the
