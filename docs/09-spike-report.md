@@ -5608,6 +5608,89 @@ warning, named by its file name. Regression tests:
 failed on 0.1.10 without the fix) and
 `test_chapters_that_cannot_be_told_apart_say_so`.
 
+### P10-35 — docling-core 2.109 writes a list item's blocks in its line, and the bridge already did (2026-12-14)
+
+Dependabot's bump of docling-core from 2.108 to 2.109 (webshot-ai#182) failed
+the unit tests on every test leg (run 49259327669); the golden corpus passed.
+Run here, the suite had 78 failures and 48 errors. Three changes to
+docling-core's Markdown serializers caused them: the first two below, and the
+empty item kept further down. Running the bridge over every HTML file under
+`tests/fixtures` and `tests/golden` found the third below, which no test
+covered.
+
+- **A list item's blocks are written in its line.** 2.109's text serializer
+  writes the children of a list item that are not lists, its code, pictures
+  and tables, as part of the item, each after a blank line at the item's
+  content column (`_serialize_list_continuations`). The bridge writes each of
+  them in its item itself (P50, P52, P61). P50's code serializer measured an
+  item's content column by writing the item, and that now wrote the item's
+  code, whose own writing asked for the column again: a page with code in a
+  list item outside a table cell ended in `RecursionError`
+  (`test_pre_code_text.py`, `test_item_code_blocks.py`, the Office tests
+  with code in a list). Where the item held a picture or a table, docling's
+  writing replaced the bridge's. An item with no text of its own was written
+  as its marker, a blank line, then the block; a list item ends at a blank
+  line straight after its marker, so markdown-it-py read `-` / blank /
+  `  Sannet plan` / blank / `  <!-- image -->` as an empty item and a
+  paragraph after the list. Each such item was also followed by a blank
+  line, which makes a list loose.
+- **A list indents every line of an item's part.** Up to 2.108 the list
+  serializer indented the first line of each part by the list's indentation;
+  2.109 indents every line. The bridge writes two parts whose later lines are
+  already at their column: code that opens an item with no text (P50), and
+  the first picture or table of such an item, on its marker's line (P61). In
+  a nested list each line after the first moved four columns right; in
+  `item_code_blocks.html`'s "Descriptions" every line of the code but the
+  first gained four spaces.
+- **A fence names its code's language.** 2.109 writes the language it has
+  for a block of code after the opening fence, ```` ```python ````. A table
+  cell is written on one line, where a fence is inline code, so a cell's code
+  read `python x = 1 y = 2`.
+
+The bridge's text serializers now write a list item's line alone:
+`_item_line_alone` overrides `_serialize_list_continuations` to write
+nothing, so the item's list writes what the item holds after it, and the
+bridge places each block as before. The content column is read off the item
+written without its children, so the recursion cannot return even where
+docling-core writes an item's blocks. The two parts written on a marker's
+line write their later lines in from the list's indentation. Code in a table
+cell is written as code in no known language; content.json keeps the
+language. The override names a private method, so
+`test_docling_core_still_writes_an_items_blocks_where_the_bridge_stops_it`
+fails on a docling-core that renames it, or that stops writing an item's
+blocks in its line, which would leave the override doing nothing; a page
+with a list item holding a block warns when the method is gone.
+
+Two of 2.109's changes are kept, because they read closer to the page:
+
+- **A list that no item precedes hangs on an empty item.** docling-core now
+  writes a sub-list that comes before any item of its list on an empty item
+  of that list. P73-5's description with no term and no text was written
+  `    - **Dorrow**`, which markdown-it-py reads as a code block; it is now
+  `-   - **Dorrow**`, read as the nested list it is. The same holds wherever
+  the bridge leaves such a list to docling: a term that is only a `<br>`
+  (P56), and a page carrying U+FDD2 itself (P45, P52), whose warning now says
+  so. Against docling's own reading, P45's and P52-7's marked items differ on
+  fewer lines, since docling now writes the same line for an item that opens
+  its list.
+- **A description holding only a picture** (P60 leaves it to docling) had
+  its `<!-- image -->` at the margin, outside the list. Indented with the
+  rest of its part, it reads inside the description.
+
+Two are not. A language after the fences the bridge writes itself (P50,
+P55) changes no structure, and for code the page does not label it is
+docling's guess from the text; the `json-data` and `markdown-report` golden
+bundles hold such code and are unchanged. docling's writing of a text
+field's value in an item, `<li>Alpha<input value="x">`, as a paragraph of
+its own would make the list loose; it stays a line of the item's text.
+
+Measured: on 2.109 the bridge writes the same content.md, content.txt,
+chunks, doctags and warnings as on 2.108 for the 219 of the 228 HTML files
+under `tests/fixtures` and `tests/golden` that read as UTF-8, but for the two
+kept changes, and the same for pages built for each shape above. Regression
+tests are in `tests/test_list_item_blocks.py`; each fails on the bridge
+before this fix.
+
 ## P14 — a signed-in reading page, captured from a browser export (2026-09-06)
 
 Captures of a signed-in reading page, exported from the browser and captured for
@@ -18286,6 +18369,8 @@ holding only a list took 0.97 s and 1.03 s (medians 1.19 s and 1.16 s), and
   docling writes `<dl><dd><ul>…</ul></dd></dl>`: a description with no term
   and no text gets no item. The text is in every surface; giving such a
   description P45's stand-in would fix both shapes, and is a fix of its own.
+  *Amended by P10-35:* docling-core 2.109 hangs such a list on an empty item,
+  `-   - **Dorrow**`, which a CommonMark reader reads as the nested list it is.
 - **A `<br>` in a description's text** reached every surface as U+E000, as
   in any list item; P56, merged with this entry, writes it out.
 - **A figure's caption beside a description list** is now the description's
@@ -24185,6 +24270,58 @@ element with its caption tracks. The HTML backend makes no track of a
 into content.json as tracks would change the bundle's layout, not land a
 dependency.
 
+
+### P143-4 — schema 1.13.0, read the same way (2026-12-14)
+
+Dependabot's update of docling-slim from 2.154.0 to 2.156.0 (webshot-ai
+#183) moves docling-core in the lock from 2.108.0 to 2.110.0 and doclang from
+0.10.1 to 0.11.0. docling-core 2.109's Markdown changes are P10-35's, landed
+with webshot-ai #182. 2.110 stamps schema 1.13.0, so the run failed the pin
+above, `assert '1.13.0' == '1.12.0'`, and the golden corpus in 24 of 26 cases
+by the same two lines each as before: content.json's `"version"` and its
+digest in manifest.json.
+
+**The upstream change.** Schema 1.13.0's history entry reads "TrackSource
+without start and end time: untimed cues". A `TrackSource`'s start and end
+time may now both be null, for a cue of a conversation or of a transcript
+whose timing is unknown, and its validator refuses one without the other.
+`compat` gains a 1.13 to 1.12 projector that drops each untimed source and
+otherwise only rewrites the stamp. The rest of 2.110 is DocLang and WebVTT:
+their serializers and DocLang's deserializer, which WebShot does not call.
+`INLINE_WHITESPACE_CONTRACT_VERSION` is still 1.11.0, and the Markdown,
+plain-text and DocTags serializers and the chunkers are 2.109's.
+
+docling-slim 2.155 and 2.156 change two things in the HTML backend, the
+only backend WebShot drives: an unordered list whose every item has an inline
+`list-style-type: none` and no text outside its own lists is no longer a
+list, and its lists stand in its place; and the inline `list-style-type`
+marker is read declaration by declaration rather than by a pattern. Both read
+an inline `style` attribute, and neither snapshot policy WebShot sanitizes
+with keeps one (the web snapshot keeps `id`, `lang`, `dir`, `title`, `role`
+and four `aria-` attributes; the Markdown adapter `id` and `class`), so
+neither can fire on WebShot's input. The rest is the VLM pipelines and
+their engines, the CLI, the JATS and PowerPoint backends, the reading-order
+and table-structure models, a layout cluster's code language and model
+downloads, none of which WebShot calls.
+
+**What WebShot writes.** The bridge with P10-35, run straight through the
+219 HTML fixtures and golden inputs that read as UTF-8, with 2.109.0 and with
+2.110.0 and docling-slim 2.156.0: content.md, content.txt, content.doctags,
+the chunk seeds and the warnings are the same on all 219, and content.json
+differs by its `"version"` line alone on all 219. None has a `tracks` key.
+docling-core 2.110.0 loads each 1.13.0 content.json with no warning, and
+writes 217 of them back as they were read. The other two
+(`declared_dates/permalinked_time.html` and `related_card_dates.html`) come
+back with a relative link's trailing slash dropped, `/notes/boiler-room/`
+read as `/notes/boiler-room`, and 2.109.0 does the same to their 1.12.0
+files: docling's `hyperlink` field parses a relative link as a path. That is
+not this bump's, and content.json itself holds the link as the page wrote it.
+
+**The change.** The pin moves to 1.13.0 with that reason, and the bridge does
+not change. The 24 goldens move by the stamp and content.json's digest,
+edited from HEAD as P143-3's were; under the portable profile each case's
+content.json digest equals the one CI's fresh 2.110.0 capture printed on the
+pull request, all 24.
 
 
 ## P144 — docling-slim 2.151 writes a quotation's marks from its markup alone (2026-11-30)

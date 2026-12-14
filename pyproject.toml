@@ -90,7 +90,7 @@ dependencies = [
     # builds the DoclingDocument (no torch — CI asserts it); chonkie
     # size-splits chunks offline with its character tokenizer.
     "nh3>=0.3.8",
-    "docling-slim[format-html]>=2.154.0",
+    "docling-slim[format-html]>=2.156.0",
     "chonkie>=1.7.0",
     # Not used by WebShot directly: docling-core's chunker package eagerly
     # imports both at module import even when only HierarchicalChunker (no
@@ -133,7 +133,7 @@ ocr-rapid = ["rapidocr>=3.10.1,<4", "onnxruntime>=1.32.0"]
 # equips the environment to re-chunk content.json downstream with it; the
 # default pipeline stays HierarchicalChunker + chonkie (ADR-0008) and never
 # imports any of it. tests/test_footprint.py holds the default install clean.
-chunk-hybrid = ["docling-core[chunking]>=2.108.0"]
+chunk-hybrid = ["docling-core[chunking]>=2.109.0"]
 # Kept as a resolvable alias: `webshot[pdfa]` still installs, but OCRmyPDF and
 # img2pdf moved into the core dependencies in Phase 1 (docs/09 P1-2).
 pdfa = []

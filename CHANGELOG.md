@@ -402,6 +402,15 @@ which records the measurements behind each change.
   text surface carries them where the page draws them, spelled straight as
   every curly quote is: `He said "no", then left.` docling-slim's floor is
   2.152.0. See docs/09 P144.
+- **docling-slim 2.156.0 and docling-core 2.110.0, and `content.json` is
+  stamped schema 1.13.0.** The new schema lets a track's cue have no start
+  and end time; WebShot's HTML backend makes no track, and nothing an inline
+  group's runs carry changed, so the stamp still names the whitespace
+  contract the runs follow. `content.json` differs by its stamp alone; every
+  other surface is unchanged in the golden corpus and the 219 HTML fixtures.
+  docling-slim's new reading of a list whose items have an inline
+  `list-style-type: none` cannot fire on a WebShot snapshot, which keeps no
+  `style` attribute. doclang moves to 0.11.0 with it. See docs/09 P143-4.
 - **docling-core 2.108.0, and `content.json` is stamped schema 1.12.0.** The
   new schema adds a track, a timed media transcript, which WebShot's HTML
   backend never makes, and changes nothing an inline group's runs carry, so
@@ -552,6 +561,19 @@ which records the measurements behind each change.
 
 ### Fixed
 
+- **A page with code in a list item extracts again on docling-core 2.109.**
+  docling-core 2.109 writes the code, pictures and tables a list item holds
+  as part of the item, which WebShot already does itself: extraction of any
+  page with code in a list item ended in a `RecursionError`, and an item
+  with no text of its own was written with a blank line after its marker,
+  which ends the item, so its picture read as a paragraph after the list.
+  WebShot now leaves those blocks to the list again and places them as
+  before; code that opens a nested item keeps its indentation, and code in a
+  table cell no longer reads as starting with its language's name. A list
+  with no item before it in its own list, as in a description with no term
+  and no text, was written four columns in, a code block to a CommonMark
+  reader; it is now hung on an empty item, as docling-core 2.109 writes it.
+  See docs/09 P10-35.
 - **An EPUB's pictures are read from the book again on MarkItDown 0.1.10.**
   MarkItDown 0.1.10 hands each chapter over by its file name alone, so every
   picture a book named by a path inside it became a line saying "a path the

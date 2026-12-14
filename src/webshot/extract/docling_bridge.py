@@ -1797,13 +1797,17 @@ def _holding(base: type[_Serializer]) -> type[_Serializer]:
             After a marker alone on its line, a blank line ends the item, so its
             first block goes on the marker's line, the marker padded to the
             block's column, as an empty item's does (P52). The list serializer
-            indents the part's first line by the list's, so it starts with the
-            marker.
+            indents a part that starts with a marker by the list's indentation,
+            every line of it since docling-core 2.109 and only the first
+            before, so the lines after the first are written in from the
+            list's indentation rather than from the margin (docs/09 P10-35).
             """
             at, marker = self._bare[block.block_of]
             lines = block.text.split("\n")
             column = len(lines[0]) - len(lines[0].lstrip(" "))
             lines[0] = marker.ljust(column - at) + lines[0][column:]
+            # Every line of the block but a blank one is at `column` or past it.
+            lines[1:] = [text[at:] for text in lines[1:]]
             return _Part(
                 text="\n".join(lines),
                 spans=[*line.spans, *block.spans],
@@ -2711,7 +2715,11 @@ def _code_block_serializers() -> tuple[type[Any], type[Any]]:
     marker alone on a line is an empty item, which under an item's text reads
     as a setext underline. In a table cell, which docling writes on one line,
     an item's code is inline code on the item's line, its whitespace joined,
-    as the backend wrote it there before.
+    as the backend wrote it there before. Other code in a cell is the block
+    docling wrote there before 2.109, with nothing after its opening fence:
+    docling-core 2.109 writes the code's language there, which on the cell's
+    one line is inline code, so the language read as the code's first word
+    (docs/09 P10-35).
     """
     from docling_core.transforms.serializer.common import create_ser_result
     from docling_core.transforms.serializer.markdown import (
@@ -2720,6 +2728,7 @@ def _code_block_serializers() -> tuple[type[Any], type[Any]]:
     )
     from docling_core.transforms.serializer.plain_text import PlainTextTextSerializer
     from docling_core.types.doc.document import CodeItem, ListGroup, ListItem
+    from docling_core.types.doc.labels import CodeLanguageLabel
 
     def _depth(item: Any, doc: Any) -> int:
         """How many lists `item` is in, which is how deep docling indents it."""
@@ -2786,6 +2795,8 @@ def _code_block_serializers() -> tuple[type[Any], type[Any]]:
             """`item` written with the code of its list item, or None to leave it."""
             args = (doc_serializer, doc)
             if kwargs.get("in_table_cell"):
+                if isinstance(item, CodeItem):
+                    return self._without_language(item, *args, visited, kwargs)
                 # Each code on the item's line, as inline code.
                 if not isinstance(item, ListItem) or visited is None:
                     return None
@@ -2838,18 +2849,47 @@ def _code_block_serializers() -> tuple[type[Any], type[Any]]:
             params = MarkdownParams(**kwargs)
             line = self._docling(item, *args, False, visited, kwargs)
             column = self._column(item, *args, params, kwargs)
-            # The list writes the item's indentation before its first line.
+            # The list writes its own indentation before each line of the
+            # item's part, every line since docling-core 2.109 and only the
+            # first before, so the code is written in from there (P10-35).
             indent = (_depth(item, doc) - 1) * params.indent
             visited.add(code.self_ref)
             text = _indented(
                 self._lines(code, *args, params, kwargs),
-                column,
+                column - indent,
                 line.text.strip().ljust(column - indent),
             )
             return create_ser_result(
                 text=text,
                 span_source=[line, create_ser_result(span_source=code)],
             )
+
+        def _without_language(
+            self,
+            code: Any,
+            doc_serializer: Any,
+            doc: Any,
+            visited: set[str] | None,
+            kwargs: dict[str, Any],
+        ) -> Any:
+            """`code` in a table cell as docling writes it, but for its
+            language, or None to leave it to docling.
+
+            docling-core 2.109 writes the language it knows a block's code is
+            in after the opening fence, as ```` ```python ````. A cell is
+            written on one line, where a fence is inline code, so the
+            language read as the code's first word (docs/09 P10-35). The block
+            is written as of code in no known language, as before 2.109.
+            """
+            if code.code_language == CodeLanguageLabel.UNKNOWN:
+                return None
+            unknown = code.model_copy(
+                update={"code_language": CodeLanguageLabel.UNKNOWN}
+            )
+            written = self._docling(
+                unknown, doc_serializer, doc, False, visited, kwargs
+            )
+            return create_ser_result(text=written.text, span_source=code)
 
         def _lines(
             self,
@@ -2891,8 +2931,15 @@ def _code_block_serializers() -> tuple[type[Any], type[Any]]:
             params: Any,
             kwargs: dict[str, Any],
         ) -> int:
-            """The column list item `item`'s nested content starts at."""
-            line = self._docling(item, doc_serializer, doc, False, set(), kwargs)
+            """The column list item `item`'s nested content starts at.
+
+            Read off the item's marker, which is written with nothing it
+            holds: given its code, docling-core 2.109 writes it in the item's
+            line, and writing that code asks for this column again, without
+            end (docs/09 P10-35).
+            """
+            held = {child.cref for child in item.children}
+            line = self._docling(item, doc_serializer, doc, False, held, kwargs)
             marker = line.text.split(" ", 1)[0]
             depth = _depth(item, doc)
             return int(
@@ -2918,6 +2965,53 @@ def _code_block_serializers() -> tuple[type[Any], type[Any]]:
         pass
 
     return _MarkdownText, _PlainText
+
+
+#: The text serializer method `_item_line_alone` overrides, private to
+#: docling-core as `_BACKEND_HOOKS` are docling's, so `extract` checks it is
+#: still there.
+_CONTINUATION_HOOKS = ("_serialize_list_continuations",)
+
+
+def _continuations_hooked() -> bool:
+    """Whether docling-core's text serializer still has what `_item_line_alone`
+    overrides."""
+    from docling_core.transforms.serializer.markdown import MarkdownTextSerializer
+
+    return all(hasattr(MarkdownTextSerializer, hook) for hook in _CONTINUATION_HOOKS)
+
+
+#: Each text serializer `_item_line_alone` has made, by the class it extends,
+#: built once as `_HOLDING`'s serializers are.
+_LINES_ALONE: dict[type, type] = {}
+
+
+def _item_line_alone(base: type[Any]) -> type[Any]:
+    """`base`, writing a list item's own line and leaving what it holds to
+    its list.
+
+    docling-core 2.109 writes the blocks a list item holds, its code,
+    pictures and tables, as part of the item, each after a blank line at the
+    item's content column. The bridge already writes each of those in its
+    item, where a CommonMark reader reads it as the item's (docs/09 P50, P52,
+    P61), and the two collided: writing an item's code asked for the item's
+    line, which now wrote that code again, until Python's recursion limit;
+    and an item with no text of its own had a blank line after its marker,
+    which ends the item, so its picture read as a paragraph after the list
+    (docs/09 P10-35). Here the item is written as before 2.109, its line
+    alone, and its list writes what it holds after it, as the bridge places
+    it.
+    """
+    made = _LINES_ALONE.get(base)
+    if made is not None:
+        return made
+
+    class _ItemLineAlone(base):
+        def _serialize_list_continuations(self, **kwargs: Any) -> list[Any]:
+            return []
+
+    _LINES_ALONE[base] = _ItemLineAlone
+    return _ItemLineAlone
 
 
 def extract(sanitized_html: str, assets: list[VisualAsset]) -> ExtractionResult:
@@ -3002,7 +3096,9 @@ def extract(sanitized_html: str, assets: list[VisualAsset]) -> ExtractionResult:
             f"too low, {lost_blocks}(docs/09 P45, P52), and a description-list "
             "term holding only a picture, a table or a list has no line of its "
             "own, so what it holds and its descriptions stand in the list in "
-            "its place (docs/09 P60)."
+            "its place (docs/09 P60). Where such an item or term holding a "
+            "list is the first in its list, docling-core writes the list it "
+            "holds in an empty item (docs/09 P10-35)."
         )
     own_line_breaks = LINE_BREAK in quoted_html or bool(
         _LINE_BREAK_REF_RE.search(quoted_html)
@@ -3738,8 +3834,25 @@ def extract(sanitized_html: str, assets: list[VisualAsset]) -> ExtractionResult:
                 span_source=parts,
             )
 
-    # An item's code block written in its item (docs/09 P50).
-    markdown_text, plain_text = _code_block_serializers()
+    # An item's code block written in its item (docs/09 P50), and each block
+    # an item holds left to its list, which places it (docs/09 P10-35).
+    markdown_text, plain_text = (
+        _item_line_alone(serializer) for serializer in _code_block_serializers()
+    )
+    # docling-core's method that writes an item's blocks into its line is
+    # private. Under another name it would write them there still, beside the
+    # bridge's own writing of them, so a page with such an item says so.
+    if not _continuations_hooked() and any(
+        isinstance(item, ListItem)
+        and any(isinstance(child.resolve(document), DocItem) for child in item.children)
+        for item in document.texts
+    ):
+        extraction_warnings.append(
+            "docling-core's text serializer no longer has the method WebShot "
+            "overrides to leave the code, pictures and tables a list item holds "
+            "to its list, so content.md, content.txt and chunks.jsonl may write "
+            "them twice or outside their item (docs/09 P10-35)."
+        )
 
     class _TableProvider(ChunkingSerializerProvider):
         def get_serializer(self, doc: DoclingDocument) -> ChunkingDocSerializer:

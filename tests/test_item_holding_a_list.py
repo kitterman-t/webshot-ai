@@ -221,7 +221,14 @@ def test_no_stand_in_reaches_the_record(result: Any) -> None:
 def test_only_the_items_lines_change(result: Any, monkeypatch: Any) -> None:
     """Against docling's own reading (the page unmarked), content.md differs on
     the lines of these items and on nothing else: each line docling wrote is
-    now the item's, and "Wendle" is numbered 7 as on the page, not 6."""
+    now the item's, and "Wendle" is numbered 7 as on the page, not 6.
+
+    docling-core 2.109 hangs a list that no item precedes in its list on an
+    empty item of that list, so where such an item opens its list docling's
+    own reading writes the line this writes, `-   - Gorvane`; only an item
+    after another, which docling's reading still nests in the one before it,
+    and a table cell's, which it now writes `-   -`, differ (docs/09
+    P10-35). Up to 2.108 the lines of all nine differed."""
     monkeypatch.setattr(docling_bridge, "mark_empty_items", lambda html: html)
     unmarked = extract(FIXTURE.read_text("utf-8"), []).markdown.split("\n")
     marked = result.markdown.split("\n")
@@ -230,16 +237,18 @@ def test_only_the_items_lines_change(result: Any, monkeypatch: Any) -> None:
         (old, new) for old, new in zip(unmarked, marked, strict=True) if old != new
     ]
     assert changed == [
-        ("    - Gorvane", "-   - Gorvane"),
-        ("        - Kelmar", "    -   - Kelmar"),
-        ("        - Nalder", "-   -   - Nalder"),
         ("    1. Raskel", "2.  1. Raskel"),
         ("    - Varrick", "6.  - Varrick"),
         ("6. Wendle", "7. Wendle"),
-        ("    - Yarrow", "-   - Yarrow"),
-        ("    - **Brisk**", "-   - **Brisk**"),
-        ("| - Elvar     - Fennick - Galt |", "| - - Elvar     - Fennick - Galt |"),
+        ("| -   - Elvar     - Fennick - Galt |", "| - - Elvar     - Fennick - Galt |"),
     ]
+    assert {
+        "-   - Gorvane",
+        "    -   - Kelmar",
+        "-   -   - Nalder",
+        "-   - Yarrow",
+        "-   - **Brisk**",
+    } <= set(unmarked) & set(marked)
 
 
 def test_a_page_with_no_such_item_is_parsed_as_given() -> None:
@@ -336,5 +345,8 @@ def test_a_page_carrying_the_stand_in_keeps_it_and_says_so(character: str) -> No
     )
     result = extract(page, [])
     assert "odd \ufdd2 kept" in result.text
-    assert "\n    - a" in result.markdown
+    # docling's own reading: since docling-core 2.109 a list no item precedes
+    # hangs on an empty item, `-   - a`, where 2.108 wrote `    - a`, a code
+    # block to a CommonMark reader (docs/09 P10-35).
+    assert "\n-   - a" in result.markdown
     assert any("U+FDD2" in warning for warning in result.warnings)

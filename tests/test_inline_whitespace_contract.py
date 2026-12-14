@@ -96,10 +96,14 @@ def _lines(text: str) -> list[str]:
 #: timed media transcript, with its list, its label and instant cues, and
 #: changes nothing a run carries or how a serializer joins runs: every HTML
 #: fixture read the same on every surface with 2.107.1 and with 2.108.0,
-#: and its content.json differed by the stamp alone (docs/09 P143). The
-#: next schema fails here until it has been read the same way, since a stamp
-#: the runs do not follow is the defect P131 found.
-STAMP = "1.12.0"
+#: and its content.json differed by the stamp alone (docs/09 P143). 1.13.0,
+#: docling-core 2.110's, lets a track's cue have no start and end time, and
+#: again changes nothing a run carries: every HTML fixture read the same on
+#: every surface with 2.109.0 and with 2.110.0, and its content.json differed
+#: by the stamp alone (docs/09 P143-4). The next schema fails here until it
+#: has been read the same way, since a stamp the runs do not follow is the
+#: defect P131 found.
+STAMP = "1.13.0"
 
 
 def test_content_json_is_stamped_with_the_schema_its_runs_follow() -> None:
