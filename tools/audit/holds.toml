@@ -16,3 +16,8 @@
 # package = "example"
 # reason = "2.0 drops the API the bridge uses; upstream issue #123"
 # until = 2026-12-01
+
+[[hold]]
+package = "tree-sitter"
+reason = "docling-core[chunking] 2.110.0, the newest, requires tree-sitter <0.27.0, so the lock cannot take 0.27.0 until docling-core lifts its cap"
+until = 2027-01-15
