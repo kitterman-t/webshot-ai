@@ -150,9 +150,9 @@ docs = [
 ]
 dev = [
     "pytest>=9.2.0",
-    "ruff>=0.17.7",
+    "ruff>=0.17.8",
     "mypy>=2.4.1",
-    "pip-licenses>=5",
+    "pip-licenses>=6.0.1",
     "pip-audit>=2.7",
     "hypothesis>=6.173.3",
     # The IANA time zones for tests that give a date in a named zone: the
@@ -267,5 +267,5 @@ package = true
 
 [dependency-groups]
 dev = [
-    "pytest-xdist>=3.8.0",
+    "pytest-xdist>=3.9.0",
 ]
