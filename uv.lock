@@ -4199,7 +4199,7 @@ requires-dist = [
     { name = "charset-normalizer", specifier = ">=3.5.3,<4" },
     { name = "chonkie", specifier = ">=1.7.0" },
     { name = "defusedxml", specifier = ">=0.7.1,<0.8" },
-    { name = "docling-core", extras = ["chunking"], marker = "extra == 'chunk-hybrid'", specifier = ">=2.109.0" },
+    { name = "docling-core", extras = ["chunking"], marker = "extra == 'chunk-hybrid'", specifier = ">=2.110.0" },
     { name = "docling-slim", extras = ["format-html"], specifier = ">=2.156.0" },
     { name = "huggingface-hub", specifier = ">=2.6.0" },
     { name = "hypothesis", marker = "extra == 'dev'", specifier = ">=6.173.3" },
