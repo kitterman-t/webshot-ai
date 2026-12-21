@@ -702,7 +702,7 @@ chunking = [
 
 [[package]]
 name = "docling-slim"
-version = "2.156.0"
+version = "2.159.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
@@ -715,9 +715,9 @@ dependencies = [
     { name = "requests" },
     { name = "tqdm" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/80/50/80b368857136ee14784500f1d17b6f0d267c1a705e94981dce74c94a41c7/docling_slim-2.156.0.tar.gz", hash = "sha256:cc36ee00106c25654d3aec2b92bf7fc873e5ef937f6ab458b9951416f052a763", size = 1114656, upload-time = "2026-12-02T10:13:42.13Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/fb/1e/c510a76a7b1b85852294c7b6b8652d9d38665bdee2bac5ef4a71149851e5/docling_slim-2.159.0.tar.gz", hash = "sha256:e8056c750f4f4f36152aa862a4025a62eb297ff0e2941c3f1cc3109ffed5d525", size = 1222204, upload-time = "2026-12-14T09:58:35.487Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/58/59/0a71a6e38e0777c9e4f77100e02eff0289ce57bd578acd71d206dcf302c9/docling_slim-2.156.0-py3-none-any.whl", hash = "sha256:dc024f1a1c5546675531ac78dc090ea34037e799bcb0b18941a3cb2a828b7d34", size = 1331014, upload-time = "2026-12-02T10:13:40.251Z" },
+    { url = "https://files.pythonhosted.org/packages/e5/2c/28f1a4ba7e1ea3aef7b0bc9dee93ee6bfacd226a937ade4223c08bdf603a/docling_slim-2.159.0-py3-none-any.whl", hash = "sha256:2e86cdd179995170e10eecdc3b990d9c4faa8f9ed7c5a71475d81fce455c5f14", size = 1451060, upload-time = "2026-12-14T09:58:33.186Z" },
 ]
 
 [package.optional-dependencies]
@@ -4200,7 +4200,7 @@ requires-dist = [
     { name = "chonkie", specifier = ">=1.7.0" },
     { name = "defusedxml", specifier = ">=0.7.1,<0.8" },
     { name = "docling-core", extras = ["chunking"], marker = "extra == 'chunk-hybrid'", specifier = ">=2.110.0" },
-    { name = "docling-slim", extras = ["format-html"], specifier = ">=2.156.0" },
+    { name = "docling-slim", extras = ["format-html"], specifier = ">=2.159.0" },
     { name = "huggingface-hub", specifier = ">=2.7.0" },
     { name = "hypothesis", marker = "extra == 'dev'", specifier = ">=6.173.3" },
     { name = "img2pdf", specifier = ">=0.6,<1" },
