@@ -146,7 +146,7 @@ mcp = ["mcp>=2.3.0,<3"]
 # `src/webshot` imports it, and CI builds the site with `--strict`.
 docs = [
     "mkdocs>=1.6,<2",
-    "mkdocs-material>=9.8.2,<10",
+    "mkdocs-material>=9.8.3,<10",
 ]
 dev = [
     "pytest>=9.2.0",
